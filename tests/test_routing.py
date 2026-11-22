@@ -1,0 +1,155 @@
+"""Unit Tests for Routing Algorithms and Heat Scoring Correctness.
+
+Tests:
+1. Admissibility and consistency of the straight-line UTM heuristic.
+2. Dijkstra shortest path vs heat-weighted path correctness.
+3. Optimality parity between Dijkstra and A* Search on identical graph weights.
+4. Explored nodes reduction by A* Search.
+5. Heat-weighted edge cost formula validation: Cost = Distance * (1 + lambda * HeatScore).
+6. Demo raster generation and GeoTIFF reading.
+"""
+
+import pytest
+import math
+import numpy as np
+import networkx as nx
+from shapely.geometry import LineString
+
+from modules.road_network import (
+    generate_fallback_hsr_network,
+    project_latlon_to_utm,
+    find_nearest_node
+)
+from modules.satellite_processing import (
+    generate_demo_rasters,
+    read_raster,
+    calculate_ndvi,
+    normalize_raster
+)
+from modules.heat_scoring import (
+    calculate_heat_scores,
+    update_edge_costs
+)
+from modules.routing import (
+    dijkstra_routing,
+    astar_routing,
+    heuristic_straight_line_utm
+)
+from modules.data_loader import DEFAULT_BBOX
+
+
+@pytest.fixture(scope="module")
+def demo_rasters(tmp_path_factory):
+    """Generate demo rasters in a temporary test directory."""
+    temp_dir = tmp_path_factory.mktemp("raster_test")
+    lst_path, ndvi_path = generate_demo_rasters(output_dir=temp_dir, bbox=DEFAULT_BBOX)
+    lst_info = read_raster(lst_path)
+    ndvi_info = read_raster(ndvi_path)
+    return lst_info, ndvi_info
+
+
+@pytest.fixture(scope="module")
+def scored_graph(demo_rasters):
+    """Create a fully scored test graph for HSR Layout."""
+    lst_info, ndvi_info = demo_rasters
+    G = generate_fallback_hsr_network(DEFAULT_BBOX)
+    G = calculate_heat_scores(G, lst_info, ndvi_info, lambda_weight=2.5)
+    return G
+
+
+def test_demo_raster_reading(demo_rasters):
+    """Verify demo GeoTIFF generation, reading, and metadata."""
+    lst_info, ndvi_info = demo_rasters
+    assert lst_info["data"].shape == (220, 240)
+    assert ndvi_info["data"].shape == (220, 240)
+    assert lst_info["min"] >= 20.0
+    assert lst_info["max"] <= 50.0
+    assert ndvi_info["min"] >= -1.0
+    assert ndvi_info["max"] <= 1.0
+
+
+def test_ndvi_calculation():
+    """Verify NDVI formula: (NIR - RED) / (NIR + RED)."""
+    red = np.array([[0.1, 0.4], [0.2, 0.05]], dtype=np.float32)
+    nir = np.array([[0.5, 0.4], [0.6, 0.05]], dtype=np.float32)
+    ndvi = calculate_ndvi(red, nir)
+
+    # (0.5 - 0.1)/(0.5 + 0.1) = 0.4 / 0.6 = 0.6667
+    assert pytest.approx(ndvi[0, 0], 0.01) == 0.6667
+    # (0.4 - 0.4)/(0.4 + 0.4) = 0.0
+    assert pytest.approx(ndvi[0, 1], 0.01) == 0.0
+
+
+def test_heat_score_edge_cost_formula(scored_graph):
+    """Verify Cost = Distance * (1 + lambda * HeatScore)."""
+    lambda_val = 3.0
+    update_edge_costs(scored_graph, lambda_val)
+
+    for u, v, data in scored_graph.edges(data=True):
+        length = float(data["length"])
+        heat_score = float(data["heat_score"])
+        expected_cost = length * (1.0 + lambda_val * heat_score)
+        actual_cost = float(data["heat_cost"])
+        assert pytest.approx(actual_cost, 0.01) == expected_cost
+
+
+def test_heuristic_admissibility(scored_graph):
+    """Verify that Euclidean UTM straight-line heuristic never overestimates true shortest heat cost."""
+    nodes = list(scored_graph.nodes())
+    target = nodes[-1]
+
+    for u in nodes[:15]:  # Test sample of nodes
+        h = heuristic_straight_line_utm(u, target, scored_graph)
+        res = dijkstra_routing(scored_graph, u, target, weight="heat_cost")
+        if res["success"]:
+            # Admissibility condition: h(u) <= c*(u)
+            assert h <= res["total_cost"] + 1e-3, (
+                f"Heuristic {h} exceeded optimal cost {res['total_cost']} from node {u} to {target}"
+            )
+
+
+def test_dijkstra_and_astar_optimality_parity(scored_graph):
+    """Verify that both Dijkstra and A* find paths with identical optimal costs on the same graph."""
+    nodes = list(scored_graph.nodes())
+    source = nodes[0]
+    target = nodes[-1]
+
+    dijkstra_res = dijkstra_routing(scored_graph, source, target, weight="heat_cost")
+    astar_res = astar_routing(scored_graph, source, target, weight="heat_cost")
+
+    assert dijkstra_res["success"] is True
+    assert astar_res["success"] is True
+
+    # Total accumulated cost must be identical within floating point tolerance
+    assert pytest.approx(dijkstra_res["total_cost"], rel=1e-3) == astar_res["total_cost"]
+
+
+def test_astar_search_space_efficiency(scored_graph):
+    """Verify that A* search explores fewer or equal nodes compared to Dijkstra."""
+    nodes = list(scored_graph.nodes())
+    source = nodes[2]
+    target = nodes[-3]
+
+    dijkstra_res = dijkstra_routing(scored_graph, source, target, weight="heat_cost")
+    astar_res = astar_routing(scored_graph, source, target, weight="heat_cost")
+
+    assert astar_res["expanded_nodes"] <= dijkstra_res["expanded_nodes"]
+
+
+def test_heat_avoidance_routing(scored_graph):
+    """Verify that heat-weighted routing actively avoids hotter paths when lambda is high."""
+    nodes = list(scored_graph.nodes())
+    source = nodes[1]
+    target = nodes[-2]
+
+    # At lambda = 0 (pure shortest path)
+    update_edge_costs(scored_graph, lambda_weight=0.0)
+    pure_shortest = dijkstra_routing(scored_graph, source, target, weight="heat_cost")
+
+    # At high lambda = 5.0 (strong heat avoidance)
+    update_edge_costs(scored_graph, lambda_weight=5.0)
+    heat_avoiding = dijkstra_routing(scored_graph, source, target, weight="heat_cost")
+
+    assert pure_shortest["success"] and heat_avoiding["success"]
+    # Heat-avoiding route should have equal or lower average heat score
+    assert heat_avoiding["avg_heat_score"] <= pure_shortest["avg_heat_score"] + 1e-4

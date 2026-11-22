@@ -1,0 +1,177 @@
+"""Heat Score Generation Module for Pedestrian Road Networks.
+
+Samples raster cells (LST and NDVI) along road segments, normalizes heat scores
+between 0.0 and 1.0, and computes heat-weighted edge costs:
+    Cost = Distance * (1 + lambda * HeatScore)
+"""
+
+from typing import Dict, Any, Optional, List, Tuple
+import numpy as np
+import networkx as nx
+from shapely.geometry import LineString, Point
+import rasterio
+
+from modules.satellite_processing import normalize_raster
+
+
+def sample_raster_at_point(raster_data: np.ndarray,
+                           transform: Any,
+                           lon: float,
+                           lat: float,
+                           default_val: float = 0.5) -> float:
+    """Sample a single raster cell value at geographic coordinate (lon, lat).
+
+    Parameters
+    ----------
+    raster_data : 2D np.ndarray
+        Raster grid.
+    transform : affine.Affine
+        Affine transformation matrix from rasterio.
+    lon : float
+        Longitude (x).
+    lat : float
+        Latitude (y).
+    default_val : float
+        Fallback value if point falls outside raster bounds or is NaN.
+
+    Returns
+    -------
+    float
+        Sampled value.
+    """
+    rows, cols = raster_data.shape
+    try:
+        r, c = rasterio.transform.rowcol(transform, lon, lat)
+        if 0 <= r < rows and 0 <= c < cols:
+            val = raster_data[r, c]
+            if np.isnan(val):
+                return default_val
+            return float(val)
+        return default_val
+    except Exception:
+        return default_val
+
+
+def sample_raster_along_geometry(geom: LineString,
+                                 raster_data: np.ndarray,
+                                 transform: Any,
+                                 num_samples: int = 5,
+                                 default_val: float = 0.5) -> float:
+    """Sample raster cells at regular intervals along a LineString geometry and return average."""
+    if geom is None or geom.is_empty:
+        return default_val
+
+    # Sample points along normalized distance [0.0, 1.0]
+    sample_fractions = np.linspace(0.0, 1.0, num_samples)
+    values = []
+
+    for frac in sample_fractions:
+        pt = geom.interpolate(frac, normalized=True)
+        lon, lat = pt.x, pt.y
+        val = sample_raster_at_point(raster_data, transform, lon, lat, default_val)
+        values.append(val)
+
+    return float(np.mean(values)) if values else default_val
+
+
+def calculate_heat_scores(G: nx.Graph,
+                          lst_raster: Dict[str, Any],
+                          ndvi_raster: Optional[Dict[str, Any]] = None,
+                          lambda_weight: float = 2.0) -> nx.Graph:
+    """Attach heat scores and heat-weighted costs to all edges in network G.
+
+    Formula:
+        Cost = Distance * (1 + lambda * HeatScore)
+
+    Where:
+        - Distance is edge length in metres.
+        - HeatScore is normalized between 0.0 and 1.0.
+        - lambda is user-selected sensitivity to heat exposure.
+
+    Parameters
+    ----------
+    G : nx.Graph or nx.MultiDiGraph
+        Road network graph.
+    lst_raster : dict
+        LST raster dict from satellite_processing.read_raster.
+    ndvi_raster : dict, optional
+        NDVI raster dict from satellite_processing.read_raster.
+    lambda_weight : float
+        Heat penalty coefficient (>= 0.0).
+
+    Returns
+    -------
+    nx.Graph
+        Graph with updated edge attributes: 'heat_score', 'heat_cost', 'raw_lst', 'raw_ndvi'.
+    """
+    # 1. Normalize LST raster to [0, 1]
+    lst_data = lst_raster["data"]
+    lst_transform = lst_raster["transform"]
+    norm_lst = normalize_raster(lst_data, clip_percentiles=(2.0, 98.0))
+    mean_norm_lst = float(np.nanmean(norm_lst)) if not np.isnan(np.nanmean(norm_lst)) else 0.5
+
+    # 2. Normalize NDVI if available
+    has_ndvi = ndvi_raster is not None and "data" in ndvi_raster
+    if has_ndvi:
+        ndvi_data = ndvi_raster["data"]
+        ndvi_transform = ndvi_raster["transform"]
+        norm_ndvi = normalize_raster(ndvi_data, clip_percentiles=(2.0, 98.0))
+        mean_norm_ndvi = float(np.nanmean(norm_ndvi)) if not np.isnan(np.nanmean(norm_ndvi)) else 0.5
+    else:
+        norm_ndvi = None
+        ndvi_transform = None
+        mean_norm_ndvi = 0.0
+
+    # 3. Iterate edges and assign heat scores
+    for u, v, data in G.edges(data=True):
+        length = float(data.get("length", 50.0))
+
+        # Retrieve or construct geometry
+        geom = data.get("geometry")
+        if geom is None:
+            u_node = G.nodes[u]
+            v_node = G.nodes[v]
+            geom = LineString([(u_node["x"], u_node["y"]), (v_node["x"], v_node["y"])])
+            data["geometry"] = geom
+
+        # Sample normalized LST
+        sampled_norm_lst = sample_raster_along_geometry(
+            geom, norm_lst, lst_transform, num_samples=5, default_val=mean_norm_lst
+        )
+
+        # Sample NDVI if available
+        if has_ndvi:
+            sampled_norm_ndvi = sample_raster_along_geometry(
+                geom, norm_ndvi, ndvi_transform, num_samples=5, default_val=mean_norm_ndvi
+            )
+            # Vegetation cooling mitigation: tree canopy reduces effective pedestrian surface exposure
+            effective_heat = sampled_norm_lst * (1.0 - 0.35 * sampled_norm_ndvi)
+            effective_heat = float(np.clip(effective_heat, 0.0, 1.0))
+            data["ndvi_score"] = round(sampled_norm_ndvi, 4)
+        else:
+            effective_heat = float(np.clip(sampled_norm_lst, 0.0, 1.0))
+            data["ndvi_score"] = 0.0
+
+        # Sample raw temperature for physical context
+        raw_lst = sample_raster_along_geometry(
+            geom, lst_data, lst_transform, num_samples=3, default_val=lst_raster.get("mean", 32.0)
+        )
+
+        data["heat_score"] = round(effective_heat, 4)
+        data["raw_lst"] = round(raw_lst, 2)
+
+        # Apply cost formula: Cost = Distance * (1 + lambda * HeatScore)
+        cost = length * (1.0 + float(lambda_weight) * effective_heat)
+        data["heat_cost"] = cost
+
+    return G
+
+
+def update_edge_costs(G: nx.Graph, lambda_weight: float) -> nx.Graph:
+    """Dynamically update edge 'heat_cost' using pre-sampled 'heat_score' without re-reading rasters."""
+    lambda_val = float(lambda_weight)
+    for u, v, data in G.edges(data=True):
+        length = float(data.get("length", 1.0))
+        heat_score = float(data.get("heat_score", 0.5))
+        data["heat_cost"] = length * (1.0 + lambda_val * heat_score)
+    return G

@@ -1,0 +1,25 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Pytest cache
+.pytest_cache/
+.coverage
+
+# Matplotlib & local test outputs
+*.html
+test_map_output.html
+
+# Temporary cache
+cache/
+
+# User uploads in processed data (keep sample intact)
+data/processed/*
+!data/processed/.gitkeep
+
+# Environment & IDE
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

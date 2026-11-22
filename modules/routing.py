@@ -1,0 +1,312 @@
+"""Routing Module Implementing Dijkstra and A* Search with Performance Instrumentation.
+
+Provides:
+- Shortest-distance routing (Dijkstra)
+- Heat-weighted routing (Dijkstra)
+- Heat-weighted routing (A* Search with admissible straight-line UTM heuristic)
+- Accurate measurement of execution time and expanded/visited node counts
+- Path geometry, distance, cost, and average heat exposure extraction
+"""
+
+import time
+import math
+import heapq
+from typing import Dict, Any, List, Tuple, Optional
+import networkx as nx
+from shapely.geometry import LineString
+
+
+def heuristic_straight_line_utm(u: int, target: int, G: nx.Graph) -> float:
+    """Admissible and consistent straight-line Euclidean distance heuristic in metres.
+
+    Since edge cost is: Cost = Distance * (1 + lambda * HeatScore) >= Distance,
+    the straight-line Euclidean distance in projected coordinates (metres) between
+    node u and target is guaranteed to be <= actual walking distance <= actual heat cost.
+    Therefore, this heuristic is strictly admissible (never overestimates).
+    """
+    u_data = G.nodes[u]
+    t_data = G.nodes[target]
+
+    dx = float(u_data["utm_x"]) - float(t_data["utm_x"])
+    dy = float(u_data["utm_y"]) - float(t_data["utm_y"])
+    return math.sqrt(dx * dx + dy * dy)
+
+
+def extract_path_metrics(G: nx.Graph, path: List[int], weight: str = "heat_cost") -> Dict[str, Any]:
+    """Calculate path length, accumulated cost, average heat score, and coordinates."""
+    if not path or len(path) < 2:
+        return {
+            "path": path,
+            "total_distance": 0.0,
+            "total_cost": 0.0,
+            "avg_heat_score": 0.0,
+            "avg_lst": 0.0,
+            "coordinates": []
+        }
+
+    total_dist = 0.0
+    total_cost = 0.0
+    weighted_heat_sum = 0.0
+    weighted_lst_sum = 0.0
+    coords: List[Tuple[float, float]] = []
+
+    coords.append((G.nodes[path[0]]["y"], G.nodes[path[0]]["x"]))
+
+    for i in range(len(path) - 1):
+        u, v = path[i], path[i + 1]
+
+        # In MultiDiGraph, pick edge with minimum weight
+        if G.is_multigraph():
+            edge_data = min(G.get_edge_data(u, v).values(), key=lambda d: d.get(weight, float("inf")))
+        else:
+            edge_data = G.get_edge_data(u, v)
+
+        length = float(edge_data.get("length", 1.0))
+        cost = float(edge_data.get(weight, length))
+        heat = float(edge_data.get("heat_score", 0.5))
+        raw_lst = float(edge_data.get("raw_lst", 32.0))
+
+        total_dist += length
+        total_cost += cost
+        weighted_heat_sum += length * heat
+        weighted_lst_sum += length * raw_lst
+
+        # Extract geometry vertices if available
+        geom = edge_data.get("geometry")
+        if geom is not None and hasattr(geom, "coords"):
+            # Add interior coordinates in lat, lon order (skip first to avoid duplicates)
+            for pt in list(geom.coords)[1:]:
+                coords.append((pt[1], pt[0]))
+        else:
+            coords.append((G.nodes[v]["y"], G.nodes[v]["x"]))
+
+    avg_heat = (weighted_heat_sum / total_dist) if total_dist > 0 else 0.0
+    avg_lst = (weighted_lst_sum / total_dist) if total_dist > 0 else 32.0
+
+    return {
+        "path": path,
+        "total_distance": round(total_dist, 2),
+        "total_cost": round(total_cost, 2),
+        "avg_heat_score": round(avg_heat, 4),
+        "avg_lst": round(avg_lst, 2),
+        "coordinates": coords
+    }
+
+
+def dijkstra_routing(G: nx.Graph,
+                     source: int,
+                     target: int,
+                     weight: str = "heat_cost") -> Dict[str, Any]:
+    """Instrumented Dijkstra implementation measuring actual expanded nodes and execution time.
+
+    Parameters
+    ----------
+    G : nx.Graph
+        Road network graph.
+    source : int
+        Start node ID.
+    target : int
+        Destination node ID.
+    weight : str
+        Edge attribute to minimize ('length' or 'heat_cost').
+
+    Returns
+    -------
+    dict
+        Execution metrics and path geometry.
+    """
+    start_time = time.perf_counter()
+
+    distances: Dict[int, float] = {source: 0.0}
+    predecessors: Dict[int, int] = {}
+    pq: List[Tuple[float, int]] = [(0.0, source)]
+    visited = set()
+    expanded_nodes = 0
+
+    target_found = False
+
+    while pq:
+        dist_u, u = heapq.heappop(pq)
+
+        if u in visited:
+            continue
+
+        visited.add(u)
+        expanded_nodes += 1
+
+        if u == target:
+            target_found = True
+            break
+
+        # Explore neighbors
+        for v in G.neighbors(u):
+            if v in visited:
+                continue
+
+            # In MultiDiGraph, find edge with smallest cost
+            if G.is_multigraph():
+                edge_data = min(G.get_edge_data(u, v).values(), key=lambda d: d.get(weight, float("inf")))
+            else:
+                edge_data = G.get_edge_data(u, v)
+
+            cost = float(edge_data.get(weight, 1.0))
+            new_dist = dist_u + cost
+
+            if new_dist < distances.get(v, float("inf")):
+                distances[v] = new_dist
+                predecessors[v] = u
+                heapq.heappush(pq, (new_dist, v))
+
+    runtime_ms = (time.perf_counter() - start_time) * 1000.0
+
+    if not target_found:
+        return {
+            "success": False,
+            "path": [],
+            "expanded_nodes": expanded_nodes,
+            "runtime_ms": round(runtime_ms, 3),
+            "total_distance": 0.0,
+            "total_cost": 0.0,
+            "avg_heat_score": 0.0,
+            "coordinates": []
+        }
+
+    # Reconstruct path
+    curr = target
+    path = []
+    while curr is not None:
+        path.append(curr)
+        curr = predecessors.get(curr)
+    path.reverse()
+
+    metrics = extract_path_metrics(G, path, weight=weight)
+    metrics.update({
+        "success": True,
+        "algorithm": f"Dijkstra ({weight})",
+        "expanded_nodes": expanded_nodes,
+        "runtime_ms": round(runtime_ms, 3)
+    })
+    return metrics
+
+
+def astar_routing(G: nx.Graph,
+                  source: int,
+                  target: int,
+                  weight: str = "heat_cost") -> Dict[str, Any]:
+    """Instrumented A* Search implementation using admissible straight-line UTM heuristic.
+
+    Parameters
+    ----------
+    G : nx.Graph
+        Road network graph.
+    source : int
+        Start node ID.
+    target : int
+        Destination node ID.
+    weight : str
+        Edge attribute to minimize (usually 'heat_cost').
+
+    Returns
+    -------
+    dict
+        Execution metrics and path geometry.
+    """
+    start_time = time.perf_counter()
+
+    g_score: Dict[int, float] = {source: 0.0}
+    h_start = heuristic_straight_line_utm(source, target, G)
+    f_score: Dict[int, float] = {source: h_start}
+
+    predecessors: Dict[int, int] = {}
+    # Priority Queue stores (f_score, g_score, node_id)
+    pq: List[Tuple[float, float, int]] = [(h_start, 0.0, source)]
+    closed_set = set()
+    expanded_nodes = 0
+
+    target_found = False
+
+    while pq:
+        f_u, g_u, u = heapq.heappop(pq)
+
+        if u in closed_set:
+            continue
+
+        closed_set.add(u)
+        expanded_nodes += 1
+
+        if u == target:
+            target_found = True
+            break
+
+        for v in G.neighbors(u):
+            if v in closed_set:
+                continue
+
+            if G.is_multigraph():
+                edge_data = min(G.get_edge_data(u, v).values(), key=lambda d: d.get(weight, float("inf")))
+            else:
+                edge_data = G.get_edge_data(u, v)
+
+            cost = float(edge_data.get(weight, 1.0))
+            tentative_g = g_u + cost
+
+            if tentative_g < g_score.get(v, float("inf")):
+                predecessors[v] = u
+                g_score[v] = tentative_g
+                h_v = heuristic_straight_line_utm(v, target, G)
+                f_v = tentative_g + h_v
+                f_score[v] = f_v
+                heapq.heappush(pq, (f_v, tentative_g, v))
+
+    runtime_ms = (time.perf_counter() - start_time) * 1000.0
+
+    if not target_found:
+        return {
+            "success": False,
+            "path": [],
+            "expanded_nodes": expanded_nodes,
+            "runtime_ms": round(runtime_ms, 3),
+            "total_distance": 0.0,
+            "total_cost": 0.0,
+            "avg_heat_score": 0.0,
+            "coordinates": []
+        }
+
+    # Reconstruct path
+    curr = target
+    path = []
+    while curr is not None:
+        path.append(curr)
+        curr = predecessors.get(curr)
+    path.reverse()
+
+    metrics = extract_path_metrics(G, path, weight=weight)
+    metrics.update({
+        "success": True,
+        "algorithm": f"A* Search ({weight})",
+        "expanded_nodes": expanded_nodes,
+        "runtime_ms": round(runtime_ms, 3)
+    })
+    return metrics
+
+
+def run_comparative_routing(G: nx.Graph,
+                            source: int,
+                            target: int) -> Dict[str, Any]:
+    """Execute all three routes on the same graph and return comprehensive results:
+
+    1. Shortest Dijkstra (distance-only)
+    2. Heat-aware Dijkstra (heat-weighted)
+    3. Heat-aware A* (heat-weighted with heuristic)
+    """
+    shortest_res = dijkstra_routing(G, source, target, weight="length")
+    heat_dijkstra_res = dijkstra_routing(G, source, target, weight="heat_cost")
+    heat_astar_res = astar_routing(G, source, target, weight="heat_cost")
+
+    return {
+        "shortest_dijkstra": shortest_res,
+        "heat_dijkstra": heat_dijkstra_res,
+        "heat_astar": heat_astar_res,
+        "source": source,
+        "target": target
+    }
