@@ -225,3 +225,38 @@ def test_real_osm_network_and_nearest_node():
     parks, water = get_parks_and_water(DEFAULT_BBOX, fetch_online=False)
     assert len(parks) >= 4
     assert len(water) >= 1
+
+
+def test_astar_dijkstra_exact_parity_200_random_od_pairs():
+    """Assert |cost_dijkstra - cost_astar| < 1e-6 across 200 random OD pairs and lambdas {0, 0.5, 1, 2.5, 5}."""
+    import random
+    from modules.road_network import get_pedestrian_network
+    from modules.data_loader import REAL_LST_PATH, REAL_NDVI_PATH, DEMO_LST_PATH, DEMO_NDVI_PATH, WORKING_CRS
+
+    G = get_pedestrian_network(DEFAULT_BBOX, use_cache=True)
+    lst_path = REAL_LST_PATH if REAL_LST_PATH.exists() else DEMO_LST_PATH
+    ndvi_path = REAL_NDVI_PATH if REAL_NDVI_PATH.exists() else DEMO_NDVI_PATH
+    lst_info = read_raster(lst_path, target_crs=WORKING_CRS)
+    ndvi_info = read_raster(ndvi_path, target_crs=WORKING_CRS)
+    G = calculate_heat_scores(G, lst_info, ndvi_info, lambda_weight=1.0)
+
+    rng = random.Random(42)
+    nodes = list(G.nodes())
+    od_pairs = []
+    while len(od_pairs) < 200:
+        u, v = rng.sample(nodes, 2)
+        if u != v:
+            od_pairs.append((u, v))
+
+    for lam in (0, 0.5, 1, 2.5, 5):
+        update_edge_costs(G, lam)
+        for u, v in od_pairs:
+            d_res = dijkstra_routing(G, u, v, weight="heat_cost")
+            a_res = astar_routing(G, u, v, weight="heat_cost")
+            assert d_res["success"] == a_res["success"]
+            if d_res["success"]:
+                assert abs(d_res["total_cost"] - a_res["total_cost"]) < 1e-6, (
+                    f"Cost mismatch at lambda={lam} for ({u}->{v}): "
+                    f"dijkstra={d_res['total_cost']} vs astar={a_res['total_cost']}"
+                )
+                assert a_res["expanded_nodes"] <= d_res["expanded_nodes"]

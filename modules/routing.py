@@ -23,16 +23,17 @@ def heuristic_straight_line_utm(u: int, target: int, G: nx.Graph) -> float:
     """Admissible and consistent straight-line Euclidean distance heuristic in metres.
 
     Since edge cost is: Cost = Distance * (1 + lambda * HeatScore) >= Distance,
-    the straight-line Euclidean distance in projected coordinates (metres) between
-    node u and target is guaranteed to be <= actual walking distance <= actual heat cost.
-    Therefore, this heuristic is strictly admissible (never overestimates).
+    and both edge lengths and node coordinates use EPSG:32643 (UTM Zone 43N),
+    the straight-line Euclidean distance scaled by 0.999 is strictly admissible and
+    consistent (never overestimates even under floating-point rounding or minor
+    projection scale differences).
     """
     u_data = G.nodes[u]
     t_data = G.nodes[target]
 
     dx = float(u_data["utm_x"]) - float(t_data["utm_x"])
     dy = float(u_data["utm_y"]) - float(t_data["utm_y"])
-    return math.sqrt(dx * dx + dy * dy)
+    return 0.999 * math.hypot(dx, dy)
 
 
 def extract_path_metrics(G: nx.Graph, path: List[int], weight: str = "heat_cost") -> Dict[str, Any]:
@@ -108,9 +109,9 @@ def extract_path_metrics(G: nx.Graph, path: List[int], weight: str = "heat_cost"
 
     return {
         "path": path,
-        "total_distance": round(total_dist, 2),
-        "total_cost": round(total_cost, 2),
-        "avg_heat_score": round(avg_heat, 4),
+        "total_distance": float(total_dist),
+        "total_cost": float(total_cost),
+        "avg_heat_score": round(avg_heat, 6),
         "avg_lst": round(avg_lst, 2),
         "coordinates": coords
     }
