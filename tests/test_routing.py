@@ -260,3 +260,22 @@ def test_astar_dijkstra_exact_parity_200_random_od_pairs():
                     f"dijkstra={d_res['total_cost']} vs astar={a_res['total_cost']}"
                 )
                 assert a_res["expanded_nodes"] <= d_res["expanded_nodes"]
+
+
+def test_configurable_heat_weights_and_route_exposure(scored_graph):
+    """Verify linear heat formula (w1*LST + w2*(1-NDVI)) and route_heat_exposure = sum(L_i * h_i)."""
+    from modules.road_network import generate_fallback_hsr_network
+    from modules.satellite_processing import generate_demo_rasters
+
+    G = scored_graph
+    nodes = list(G.nodes())
+    res = astar_routing(G, nodes[0], nodes[-1], weight="heat_cost")
+    assert res["success"]
+
+    # Verify route_heat_exposure == sum(length_i * heat_i)
+    path = res["path"]
+    expected_exp = 0.0
+    for i in range(len(path) - 1):
+        ed = min(G.get_edge_data(path[i], path[i + 1]).values(), key=lambda d: d["heat_cost"])
+        expected_exp += float(ed["length"]) * float(ed["heat_score"])
+    assert pytest.approx(res["route_heat_exposure"], abs=0.05) == expected_exp

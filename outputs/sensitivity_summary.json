@@ -1,0 +1,36 @@
+{
+  "lambda": 2.0,
+  "num_pairs": 40,
+  "results": [
+    {
+      "setting": "LST-Dominant (0.9 / 0.1)",
+      "w1_lst": 0.9,
+      "w2_ndvi": 0.1,
+      "mean_detour_pct": 0.94,
+      "mean_exposure_reduction_pct": 3.7,
+      "mean_avg_heat_score": 0.5799,
+      "mean_route_exposure": 1338.3,
+      "route_overlap_vs_default_pct": 85.2
+    },
+    {
+      "setting": "Default Balanced (0.7 / 0.3)",
+      "w1_lst": 0.7,
+      "w2_ndvi": 0.3,
+      "mean_detour_pct": 1.39,
+      "mean_exposure_reduction_pct": 4.77,
+      "mean_avg_heat_score": 0.5696,
+      "mean_route_exposure": 1321.3,
+      "route_overlap_vs_default_pct": 100.0
+    },
+    {
+      "setting": "Vegetation-Heavy (0.5 / 0.5)",
+      "w1_lst": 0.5,
+      "w2_ndvi": 0.5,
+      "mean_detour_pct": 1.75,
+      "mean_exposure_reduction_pct": 6.26,
+      "mean_avg_heat_score": 0.5577,
+      "mean_route_exposure": 1299.3,
+      "route_overlap_vs_default_pct": 88.8
+    }
+  ]
+}

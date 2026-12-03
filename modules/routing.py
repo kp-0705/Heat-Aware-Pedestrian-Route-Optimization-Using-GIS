@@ -43,6 +43,7 @@ def extract_path_metrics(G: nx.Graph, path: List[int], weight: str = "heat_cost"
             "path": path,
             "total_distance": 0.0,
             "total_cost": 0.0,
+            "route_heat_exposure": 0.0,
             "avg_heat_score": 0.0,
             "avg_lst": 0.0,
             "coordinates": []
@@ -111,6 +112,7 @@ def extract_path_metrics(G: nx.Graph, path: List[int], weight: str = "heat_cost"
         "path": path,
         "total_distance": float(total_dist),
         "total_cost": float(total_cost),
+        "route_heat_exposure": round(float(weighted_heat_sum), 2),
         "avg_heat_score": round(avg_heat, 6),
         "avg_lst": round(avg_lst, 2),
         "coordinates": coords

@@ -240,8 +240,8 @@ if data_mode == "Upload Custom GeoTIFF":
             f.write(uploaded_ndvi.getbuffer())
         st.sidebar.success(f"Loaded: {uploaded_ndvi.name}")
 
-# Heat Sensitivity Slider (lambda)
-st.sidebar.subheader("🔥 Heat Sensitivity Factor")
+# Heat Sensitivity Slider (lambda) and Thermal Score Weights
+st.sidebar.subheader("🔥 Heat Sensitivity & Weights")
 lambda_param = st.sidebar.slider(
     "Heat Sensitivity (λ):",
     min_value=0.0,
@@ -250,6 +250,15 @@ lambda_param = st.sidebar.slider(
     step=0.25,
     help="Higher λ penalizes high-temperature road segments more strongly. At λ=0, cost is pure physical distance."
 )
+w_lst = st.sidebar.slider(
+    "LST Weight (w1, NDVI weight w2 = 1 - w1):",
+    min_value=0.0,
+    max_value=1.0,
+    value=0.70,
+    step=0.05,
+    help="HeatScore = w1*LST_norm + w2*(1 - NDVI_norm). Default w1=0.7, w2=0.3."
+)
+w_ndvi = round(1.0 - w_lst, 2)
 st.sidebar.latex(r"\text{Cost} = \text{Distance} \times (1 + \lambda \times \text{HeatScore})")
 
 # Routing Algorithm Selection
@@ -276,8 +285,14 @@ with st.spinner("Loading GIS raster layers and pedestrian network..."):
     )
     sat_meta = load_real_satellite_metadata() if raster_mode_key == "real" else None
     G, parks_gdf, water_gdf = load_network_and_amenities(active_bbox)
-    # Calculate heat scores and costs
-    G = calculate_heat_scores(G, lst_raster, ndvi_raster, lambda_weight=lambda_param)
+    # Calculate heat scores and costs using configurable linear weights
+    G = calculate_heat_scores(
+        G, lst_raster, ndvi_raster,
+        lambda_weight=lambda_param,
+        w_lst=w_lst,
+        w_ndvi=w_ndvi,
+        formula="linear",
+    )
 
 # --- NAVIGATION TABS ---
 tabs = st.tabs([
@@ -521,16 +536,17 @@ with tabs[2]:
             st.metric(
                 label="Shortest Route Heat Index",
                 value=f"{s_heat:.3f}",
-                delta=f"Est. {s_res.get('avg_lst', 33.0):.1f} °C"
+                delta=f"ΣL·h {s_res.get('route_heat_exposure', 0):.0f} | Est. {s_res.get('avg_lst', 33.0):.1f} °C"
             )
 
         with m4:
             h_heat = h_res["avg_heat_score"]
             heat_red = exp_a.get("heat_reduction_pct", 0)
+            exp_red = exp_a.get("exposure_reduction_pct", 0)
             st.metric(
                 label="Heat-Aware Heat Index",
                 value=f"{h_heat:.3f}",
-                delta=f"-{heat_red:.1f}% exposure (Est. {h_res.get('avg_lst', 29.5):.1f} °C)",
+                delta=f"-{heat_red:.1f}% avg | ΣL·h {h_res.get('route_heat_exposure', 0):.0f} (-{exp_red:.1f}%)",
                 delta_color="normal"
             )
 

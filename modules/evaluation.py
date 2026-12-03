@@ -26,6 +26,9 @@ def evaluate_experiment_a(shortest_res: Dict[str, Any],
     h_short = shortest_res["avg_heat_score"]
     h_heat = heat_res["avg_heat_score"]
 
+    exp_short = shortest_res.get("route_heat_exposure", d_short * h_short)
+    exp_heat = heat_res.get("route_heat_exposure", d_heat * h_heat)
+
     lst_short = shortest_res.get("avg_lst", 32.0)
     lst_heat = heat_res.get("avg_lst", 32.0)
 
@@ -33,9 +36,12 @@ def evaluate_experiment_a(shortest_res: Dict[str, Any],
     dist_diff = d_heat - d_short
     detour_pct = (dist_diff / d_short * 100.0) if d_short > 0 else 0.0
 
-    # Heat reduction calculation
+    # Heat reduction calculation (both average heat score and cumulative exposure sum(L_i * h_i))
     heat_diff = h_short - h_heat
     heat_reduction_pct = (heat_diff / h_short * 100.0) if h_short > 0 else 0.0
+
+    exp_diff = exp_short - exp_heat
+    exp_reduction_pct = (exp_diff / exp_short * 100.0) if exp_short > 0 else 0.0
 
     lst_diff = lst_short - lst_heat
 
@@ -48,6 +54,10 @@ def evaluate_experiment_a(shortest_res: Dict[str, Any],
         "heat_avg_heat_score": round(h_heat, 4),
         "heat_reduction_abs": round(heat_diff, 4),
         "heat_reduction_pct": round(heat_reduction_pct, 2),
+        "shortest_heat_exposure": round(exp_short, 2),
+        "heat_aware_exposure": round(exp_heat, 2),
+        "exposure_reduction_abs": round(exp_diff, 2),
+        "exposure_reduction_pct": round(exp_reduction_pct, 2),
         "shortest_avg_lst_c": round(lst_short, 2),
         "heat_avg_lst_c": round(lst_heat, 2),
         "lst_reduction_c": round(lst_diff, 2)
@@ -133,6 +143,12 @@ def generate_benchmark_table(comparisons: Dict[str, Any]) -> pd.DataFrame:
             "Heat-Aware A* Search": f"{ha.get('avg_heat_score', 0):.3f}"
         },
         {
+            "Metric": "Route Heat Exposure (Σ L·h)",
+            "Shortest-Distance Dijkstra": f"{sd.get('route_heat_exposure', 0):.1f}",
+            "Heat-Aware Dijkstra": f"{hd.get('route_heat_exposure', 0):.1f}",
+            "Heat-Aware A* Search": f"{ha.get('route_heat_exposure', 0):.1f}"
+        },
+        {
             "Metric": "Est. Surface Temp (°C)",
             "Shortest-Distance Dijkstra": f"{sd.get('avg_lst', 0):.1f} °C",
             "Heat-Aware Dijkstra": f"{hd.get('avg_lst', 0):.1f} °C",
@@ -164,6 +180,9 @@ def generate_interpretation(exp_a: Dict[str, Any],
     detour_pct = exp_a["detour_pct"]
     detour_m = exp_a["detour_distance_m"]
     heat_red_pct = exp_a["heat_reduction_pct"]
+    exp_red_pct = exp_a.get("exposure_reduction_pct", heat_red_pct)
+    s_exp = exp_a.get("shortest_heat_exposure", 0.0)
+    h_exp = exp_a.get("heat_aware_exposure", 0.0)
     temp_red_c = exp_a["lst_reduction_c"]
 
     node_red_pct = exp_b["node_reduction_pct"]
@@ -174,9 +193,9 @@ def generate_interpretation(exp_a: Dict[str, Any],
     text = f"""### 🔬 Automated Scientific Interpretation & Analysis
 
 1. **Routing Strategy & Trade-off (Experiment A):**
-   - The conventional shortest route covers **{exp_a['shortest_distance_m']:.1f} m** with an estimated average surface temperature of **{exp_a['shortest_avg_lst_c']:.1f} °C** (heat score: {exp_a['shortest_avg_heat_score']:.3f}).
+   - The conventional shortest route covers **{exp_a['shortest_distance_m']:.1f} m** with an estimated average surface temperature of **{exp_a['shortest_avg_lst_c']:.1f} °C** (avg heat score: {exp_a['shortest_avg_heat_score']:.3f}, cumulative exposure $\\sum L_i h_i$: **{s_exp:.1f}**).
    - With a heat sensitivity parameter **λ = {lambda_val:.1f}**, the heat-aware routing algorithm chose an alternate path of **{exp_a['heat_distance_m']:.1f} m**, representing a **{detour_pct:+.1f}% detour (+{detour_m:.1f} m)**.
-   - In exchange for this slight detour, the route achieved a **{heat_red_pct:.1f}% reduction** in cumulative surface heat exposure (estimated surface temperature dropped by **{temp_red_c:.1f} °C** to **{exp_a['heat_avg_lst_c']:.1f} °C**), actively diverting pedestrians away from sun-baked asphalt arterials toward tree-lined residential streets and park corridors.
+   - In exchange for this slight detour, the route achieved a **{heat_red_pct:.1f}% reduction** in average heat score (**{exp_red_pct:.1f}% reduction** in cumulative heat exposure to **{h_exp:.1f}**, estimated surface temperature dropped by **{temp_red_c:.1f} °C** to **{exp_a['heat_avg_lst_c']:.1f} °C**), actively diverting pedestrians away from sun-baked asphalt arterials toward tree-lined residential streets and park corridors.
 
 2. **Algorithm Search Efficiency (Experiment B):**
    - **Dijkstra's Algorithm** explored **{d_nodes} nodes** across the graph in an undirected wavefront search.

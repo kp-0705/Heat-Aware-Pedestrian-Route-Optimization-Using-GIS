@@ -89,16 +89,21 @@ def _make_crs_transformer(graph_crs: Any, raster_crs: Any) -> Optional[Transform
 def calculate_heat_scores(G: nx.Graph,
                           lst_raster: Dict[str, Any],
                           ndvi_raster: Optional[Dict[str, Any]] = None,
-                          lambda_weight: float = 2.0) -> nx.Graph:
+                          lambda_weight: float = 2.0,
+                          w_lst: float = 0.7,
+                          w_ndvi: float = 0.3,
+                          formula: str = "linear") -> nx.Graph:
     """Attach heat scores and heat-weighted costs to all edges in network G.
 
-    Formula:
-        Cost = Distance * (1 + lambda * HeatScore)
+    Formulas:
+        Linear (default):
+            HeatScore = w_lst * LST_norm + w_ndvi * (1 - NDVI_norm)
+            (defaults: w_lst = 0.7, w_ndvi = 0.3, 2nd-98th percentile normalization)
+        Multiplicative (legacy):
+            HeatScore = LST_norm * (1 - 0.35 * NDVI_norm)
 
-    Where:
-        - Distance is edge length in metres.
-        - HeatScore is normalized between 0.0 and 1.0.
-        - lambda is user-selected sensitivity to heat exposure.
+        Edge Cost:
+            Cost = Distance * (1 + lambda * HeatScore)
 
     Parameters
     ----------
@@ -110,12 +115,22 @@ def calculate_heat_scores(G: nx.Graph,
         NDVI raster dict from satellite_processing.read_raster.
     lambda_weight : float
         Heat penalty coefficient (>= 0.0).
+    w_lst : float
+        Weight on normalized LST (default 0.7).
+    w_ndvi : float
+        Weight on normalized vegetation deficit (1 - NDVI_norm, default 0.3).
+    formula : str
+        'linear' (default) or 'multiplicative'.
 
     Returns
     -------
     nx.Graph
-        Graph with updated edge attributes: 'heat_score', 'heat_cost', 'raw_lst', 'raw_ndvi'.
+        Graph with updated edge attributes: 'heat_score', 'heat_cost', 'raw_lst', 'ndvi_score'.
     """
+    # Normalize weights cleanly for linear combination
+    w_sum = float(w_lst) + float(w_ndvi)
+    w1 = float(w_lst) / w_sum if w_sum > 0 else 0.7
+    w2 = float(w_ndvi) / w_sum if w_sum > 0 else 0.3
     # Determine CRS transformers between graph CRS and raster CRS
     graph_crs = G.graph.get("crs", "EPSG:4326")
     lst_transformer = _make_crs_transformer(graph_crs, lst_raster.get("crs"))
@@ -164,8 +179,10 @@ def calculate_heat_scores(G: nx.Graph,
                 geom, norm_ndvi, ndvi_transform, num_samples=5, default_val=mean_norm_ndvi,
                 coord_transformer=ndvi_transformer
             )
-            # Vegetation cooling mitigation: tree canopy reduces effective pedestrian surface exposure
-            effective_heat = sampled_norm_lst * (1.0 - 0.35 * sampled_norm_ndvi)
+            if formula == "multiplicative":
+                effective_heat = sampled_norm_lst * (1.0 - 0.35 * sampled_norm_ndvi)
+            else:
+                effective_heat = w1 * sampled_norm_lst + w2 * (1.0 - sampled_norm_ndvi)
             effective_heat = float(np.clip(effective_heat, 0.0, 1.0))
             data["ndvi_score"] = round(sampled_norm_ndvi, 4)
         else:
