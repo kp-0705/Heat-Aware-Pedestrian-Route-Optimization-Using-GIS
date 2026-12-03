@@ -5,6 +5,7 @@ Study Area: HSR Layout, Bengaluru, Karnataka, India.
 """
 
 from pathlib import Path
+import json
 import time
 import streamlit as st
 from streamlit_folium import st_folium
@@ -22,7 +23,11 @@ from modules.data_loader import (
     LANDMARK_PRESETS,
     DEMO_LST_PATH,
     DEMO_NDVI_PATH,
+    REAL_LST_PATH,
+    REAL_NDVI_PATH,
+    REAL_SATELLITE_META_PATH,
     SAMPLE_GRAPH_PATH,
+    WORKING_CRS,
     get_bounding_box,
     list_sample_landmarks,
     get_landmark_coords
@@ -127,17 +132,43 @@ st.markdown("""
 
 # Caching data loaders for maximum performance
 @st.cache_resource(show_spinner=False)
-def load_base_rasters(use_demo: bool = True, custom_lst_path=None, custom_ndvi_path=None):
-    """Load or generate LST and NDVI rasters."""
+def load_base_rasters(mode: str = "real", custom_lst_path=None, custom_ndvi_path=None):
+    """Load real processed rasters (default if available), synthetic DEMO rasters, or uploaded GeoTIFFs."""
     if not DEMO_LST_PATH.exists() or not DEMO_NDVI_PATH.exists():
         generate_demo_rasters(SAMPLE_DATA_DIR, DEFAULT_BBOX)
 
-    lst_target = custom_lst_path if (custom_lst_path and Path(custom_lst_path).exists()) else DEMO_LST_PATH
-    ndvi_target = custom_ndvi_path if (custom_ndvi_path and Path(custom_ndvi_path).exists()) else DEMO_NDVI_PATH
+    if mode == "upload":
+        lst_target = custom_lst_path if (custom_lst_path and Path(custom_lst_path).exists()) else (
+            REAL_LST_PATH if REAL_LST_PATH.exists() else DEMO_LST_PATH
+        )
+        ndvi_target = custom_ndvi_path if (custom_ndvi_path and Path(custom_ndvi_path).exists()) else (
+            REAL_NDVI_PATH if REAL_NDVI_PATH.exists() else DEMO_NDVI_PATH
+        )
+        # Apply ST_B10 DN scaling if needed and reproject uploads to WORKING_CRS (EPSG:32643)
+        lst_info = read_raster(lst_target, target_crs=WORKING_CRS, auto_scale_lst=True)
+        ndvi_info = read_raster(ndvi_target, target_crs=WORKING_CRS, auto_scale_lst=False) if ndvi_target.exists() else None
+        return lst_info, ndvi_info
 
-    lst_info = read_raster(lst_target)
-    ndvi_info = read_raster(ndvi_target) if ndvi_target.exists() else None
+    if mode == "real" and REAL_LST_PATH.exists():
+        lst_info = read_raster(REAL_LST_PATH, target_crs=WORKING_CRS, auto_scale_lst=True)
+        ndvi_info = read_raster(REAL_NDVI_PATH, target_crs=WORKING_CRS, auto_scale_lst=False) if REAL_NDVI_PATH.exists() else None
+        return lst_info, ndvi_info
+
+    # Explicit DEMO synthetic fallback
+    lst_info = read_raster(DEMO_LST_PATH)
+    ndvi_info = read_raster(DEMO_NDVI_PATH) if DEMO_NDVI_PATH.exists() else None
     return lst_info, ndvi_info
+
+
+def load_real_satellite_metadata():
+    """Load saved metadata for real Landsat/Sentinel-2 scenes if present."""
+    if REAL_SATELLITE_META_PATH.exists():
+        try:
+            with open(REAL_SATELLITE_META_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return None
+    return None
 
 
 @st.cache_resource(show_spinner=False)
@@ -163,11 +194,24 @@ with st.sidebar.expander("⚙️ Bounding Box Settings", expanded=False):
     bb_west = st.number_input("West (Lon)", value=DEFAULT_BBOX["west"], format="%.4f")
     active_bbox = {"north": bb_north, "south": bb_south, "east": bb_east, "west": bb_west}
 
-# Satellite Data Mode
+# Satellite Data Mode (Default to Real Satellite Data when data/processed/lst_c.tif exists)
 st.sidebar.subheader("📡 Satellite Data Mode")
+real_available = REAL_LST_PATH.exists()
+mode_options = (
+    [
+        "Real Satellite Data (Landsat 9 + Sentinel-2)",
+        "Demo Mode (Illustrative Sample)",
+        "Upload Custom GeoTIFF",
+    ]
+    if real_available
+    else [
+        "Demo Mode (Illustrative Sample)",
+        "Upload Custom GeoTIFF",
+    ]
+)
 data_mode = st.sidebar.radio(
     "Select Data Source:",
-    ["Demo Mode (Illustrative Sample)", "Upload Custom GeoTIFF"],
+    mode_options,
     index=0
 )
 
@@ -175,18 +219,18 @@ custom_lst_path = None
 custom_ndvi_path = None
 
 if data_mode == "Upload Custom GeoTIFF":
-    st.sidebar.info("Upload Landsat 8/9 LST or Sentinel-2 NDVI GeoTIFF files.")
+    st.sidebar.info("Upload Landsat 8/9 LST (ST_B10 DN or Celsius) or Sentinel-2 NDVI GeoTIFF files.")
     uploaded_lst = st.sidebar.file_uploader("Upload LST GeoTIFF (.tif)", type=["tif", "tiff"])
     uploaded_ndvi = st.sidebar.file_uploader("Upload NDVI GeoTIFF (.tif)", type=["tif", "tiff"])
 
     if uploaded_lst:
-        custom_lst_path = PROCESSED_DATA_DIR / uploaded_lst.name
+        custom_lst_path = PROCESSED_DATA_DIR / f"uploaded_{uploaded_lst.name}"
         with open(custom_lst_path, "wb") as f:
             f.write(uploaded_lst.getbuffer())
         st.sidebar.success(f"Loaded: {uploaded_lst.name}")
 
     if uploaded_ndvi:
-        custom_ndvi_path = PROCESSED_DATA_DIR / uploaded_ndvi.name
+        custom_ndvi_path = PROCESSED_DATA_DIR / f"uploaded_{uploaded_ndvi.name}"
         with open(custom_ndvi_path, "wb") as f:
             f.write(uploaded_ndvi.getbuffer())
         st.sidebar.success(f"Loaded: {uploaded_ndvi.name}")
@@ -215,12 +259,17 @@ selected_algorithm = st.sidebar.selectbox(
 )
 
 # Load data
+raster_mode_key = (
+    "real" if data_mode.startswith("Real Satellite")
+    else ("upload" if data_mode.startswith("Upload") else "demo")
+)
 with st.spinner("Loading GIS raster layers and pedestrian network..."):
     lst_raster, ndvi_raster = load_base_rasters(
-        use_demo=(data_mode == "Demo Mode (Illustrative Sample)"),
+        mode=raster_mode_key,
         custom_lst_path=custom_lst_path,
         custom_ndvi_path=custom_ndvi_path
     )
+    sat_meta = load_real_satellite_metadata() if raster_mode_key == "real" else None
     G, parks_gdf, water_gdf = load_network_and_amenities(active_bbox)
     # Calculate heat scores and costs
     G = calculate_heat_scores(G, lst_raster, ndvi_raster, lambda_weight=lambda_param)
@@ -241,14 +290,25 @@ with tabs[0]:
     st.markdown('<div class="main-header">Heat-Aware Pedestrian Route Optimization Using GIS and Open Geospatial Data</div>', unsafe_allow_html=True)
     st.markdown('<div class="sub-header">An Open-Source Spatial Graph Analytics System for Thermal-Resilient Active Mobility</div>', unsafe_allow_html=True)
 
-    if data_mode.startswith("Demo"):
+    if lst_raster.get("is_demo", False) or raster_mode_key == "demo":
         st.markdown(
             '<div class="status-badge-demo">⚠️ DEMO MODE ACTIVE: Using synthetic illustrative raster data. Not actual satellite observations.</div>',
             unsafe_allow_html=True
         )
-    else:
+    elif raster_mode_key == "real" and sat_meta:
+        ls_m = sat_meta.get("landsat", {})
+        s2_m = sat_meta.get("sentinel2", {})
         st.markdown(
-            '<div class="status-badge-live">🛰️ USER SATELLITE MODE ACTIVE: Using uploaded GeoTIFF observations.</div>',
+            f'<div class="status-badge-live">🛰️ REAL SATELLITE DATA ACTIVE ({sat_meta.get("crs", "EPSG:32643")}, {sat_meta.get("resolution_m", 10)} m): '
+            f'Landsat {ls_m.get("scene_id", "")} ({ls_m.get("date", "")}, {ls_m.get("cloud_cover_pct", "")}% cloud) & '
+            f'Sentinel-2 ({s2_m.get("date", "")}, {s2_m.get("cloud_cover_pct", "")}% cloud) | '
+            f'LST-NDVI r = {sat_meta.get("lst_ndvi_pearson_r", "")}</div>',
+            unsafe_allow_html=True
+        )
+    else:
+        scale_note = " (auto-converted from raw ST_B10 DN)" if lst_raster.get("was_scaled_from_dn") else ""
+        st.markdown(
+            f'<div class="status-badge-live">🛰️ USER SATELLITE MODE ACTIVE: Using uploaded GeoTIFF observations{scale_note}.</div>',
             unsafe_allow_html=True
         )
 

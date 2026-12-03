@@ -9,16 +9,19 @@ from typing import Dict, Any, Tuple, List
 # Base directories (relative to project root, platform-independent)
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
+RAW_DATA_DIR = DATA_DIR / "raw"
 SAMPLE_DATA_DIR = DATA_DIR / "sample"
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
 
 # Ensure directories exist
+RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
 SAMPLE_DATA_DIR.mkdir(parents=True, exist_ok=True)
 PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Study Area: HSR Layout, Bengaluru, Karnataka, India
 # EPSG: 4326 (WGS84 Lat/Lon) and EPSG: 32643 (UTM Zone 43N)
 STUDY_AREA_NAME = "HSR Layout, Bengaluru, Karnataka, India"
+WORKING_CRS = "EPSG:32643"
 
 DEFAULT_BBOX = {
     "north": 12.9280,
@@ -46,6 +49,13 @@ LANDMARK_PRESETS: Dict[str, Tuple[float, float]] = {
 DEMO_LST_PATH = SAMPLE_DATA_DIR / "lst_demo.tif"
 DEMO_NDVI_PATH = SAMPLE_DATA_DIR / "ndvi_demo.tif"
 SAMPLE_GRAPH_PATH = SAMPLE_DATA_DIR / "hsr_pedestrian_sample.graphml"
+
+# Processed real data paths
+REAL_LST_PATH = PROCESSED_DATA_DIR / "lst_c.tif"
+REAL_NDVI_PATH = PROCESSED_DATA_DIR / "ndvi.tif"
+REAL_SATELLITE_META_PATH = PROCESSED_DATA_DIR / "satellite_metadata.json"
+REAL_GRAPH_PATH = PROCESSED_DATA_DIR / "hsr_walk.graphml"
+EDGES_GPKG_PATH = PROCESSED_DATA_DIR / "edges_heat.gpkg"
 
 
 def get_bounding_box(custom_bbox: Dict[str, float] = None) -> Dict[str, float]:

@@ -12,6 +12,7 @@ import numpy as np
 import rasterio
 from rasterio.transform import from_bounds
 from rasterio.enums import Resampling
+from rasterio.warp import calculate_default_transform, reproject
 import matplotlib.cm as cm
 import matplotlib.colors as mcolors
 
@@ -19,53 +20,93 @@ from modules.data_loader import (
     DEFAULT_BBOX,
     DEMO_LST_PATH,
     DEMO_NDVI_PATH,
-    SAMPLE_DATA_DIR
+    SAMPLE_DATA_DIR,
+    WORKING_CRS,
 )
 
 
-def read_raster(file_path: Union[str, Path]) -> Dict[str, Any]:
-    """Read a GeoTIFF raster file and extract data array, transform, CRS, and bounds.
+def read_raster(
+    file_path: Union[str, Path],
+    target_crs: Optional[str] = None,
+    auto_scale_lst: bool = True,
+) -> Dict[str, Any]:
+    """Read a GeoTIFF raster file, auto-convert raw Landsat ST_B10 DNs, and optionally reproject.
 
     Parameters
     ----------
     file_path : str or Path
         Path to the GeoTIFF file.
+    target_crs : str, optional
+        If provided (e.g. 'EPSG:32643') and different from source CRS, reproject raster.
+    auto_scale_lst : bool
+        If True, detects raw Landsat C2 L2 ST_B10 DN values (median > 1000) and converts
+        them to degrees Celsius via DN * 0.00341802 + 149.0 - 273.15.
 
     Returns
     -------
     dict
-        Dictionary containing:
-        - 'data': 2D numpy array (float32) with nodata converted to NaN
-        - 'meta': Rasterio metadata dictionary
-        - 'bounds': Tuple of (west, south, east, north)
-        - 'crs': Coordinate Reference System
-        - 'transform': Affine transformation matrix
-        - 'nodata': Original nodata value
-        - 'min': Minimum valid value
-        - 'max': Maximum valid value
-        - 'mean': Mean valid value
+        Dictionary containing 'data', 'meta', 'bounds', 'crs', 'transform',
+        'nodata', 'min', 'max', 'mean', 'is_demo', and 'was_scaled_from_dn'.
     """
     file_path = Path(file_path)
     if not file_path.exists():
         raise FileNotFoundError(f"Raster file not found: {file_path}")
 
+    was_scaled_from_dn = False
+
     with rasterio.open(file_path) as src:
         band1 = src.read(1).astype(np.float32)
         nodata = src.nodata
         meta = src.meta.copy()
-        bounds = src.bounds  # (left, bottom, right, top)
+        bounds = src.bounds
         crs = src.crs
         transform = src.transform
 
         if nodata is not None:
             band1[band1 == nodata] = np.nan
-        # Filter infinite values
         band1[~np.isfinite(band1)] = np.nan
+
+        # Detect raw Landsat Collection 2 Level-2 ST_B10 DN values (typically ~35000-50000)
+        valid_raw = band1[~np.isnan(band1)]
+        if auto_scale_lst and len(valid_raw) > 0 and float(np.nanmedian(valid_raw)) > 1000.0:
+            band1[band1 <= 0] = np.nan
+            band1 = (band1 * 0.00341802 + 149.0) - 273.15
+            was_scaled_from_dn = True
+
+        # Optional reprojection to target working CRS (e.g. EPSG:32643)
+        if target_crs is not None and crs is not None and str(crs).upper() != str(target_crs).upper():
+            dst_transform, dst_width, dst_height = calculate_default_transform(
+                crs, target_crs, src.width, src.height, *bounds
+            )
+            dst_arr = np.full((dst_height, dst_width), np.nan, dtype=np.float32)
+            reproject(
+                source=band1,
+                destination=dst_arr,
+                src_transform=transform,
+                src_crs=crs,
+                dst_transform=dst_transform,
+                dst_crs=target_crs,
+                src_nodata=np.nan,
+                dst_nodata=np.nan,
+                resampling=Resampling.bilinear,
+            )
+            band1 = dst_arr
+            transform = dst_transform
+            crs = rasterio.crs.CRS.from_string(target_crs)
+            left, top = transform @ (0, 0)
+            right, bottom = transform @ (dst_width, dst_height)
+            bounds = rasterio.coords.BoundingBox(left=left, bottom=bottom, right=right, top=top)
+            meta.update({"crs": crs, "transform": transform, "width": dst_width, "height": dst_height})
 
         valid_vals = band1[~np.isnan(band1)]
         min_v = float(np.nanmin(valid_vals)) if len(valid_vals) > 0 else 0.0
         max_v = float(np.nanmax(valid_vals)) if len(valid_vals) > 0 else 1.0
         mean_v = float(np.nanmean(valid_vals)) if len(valid_vals) > 0 else 0.5
+
+    is_demo = (
+        "DEMO" in str(file_path).upper()
+        or "demo" in file_path.name.lower()
+    )
 
     return {
         "data": band1,
@@ -77,8 +118,39 @@ def read_raster(file_path: Union[str, Path]) -> Dict[str, Any]:
         "min": min_v,
         "max": max_v,
         "mean": mean_v,
-        "is_demo": "DEMO" in str(file_path).upper() or meta.get("driver") == "GTiff" and "demo" in file_path.name.lower()
+        "is_demo": is_demo,
+        "was_scaled_from_dn": was_scaled_from_dn,
     }
+
+
+def get_wgs84_overlay(raster_info: Dict[str, Any]) -> Tuple[np.ndarray, Tuple[float, float, float, float]]:
+    """Return (data_wgs84, (west, south, east, north)) suitable for Folium ImageOverlay."""
+    data = raster_info["data"]
+    crs = raster_info.get("crs")
+    transform = raster_info.get("transform")
+    bounds = raster_info["bounds"]
+
+    if crs is None or str(crs).upper() == "EPSG:4326":
+        return data, bounds
+
+    h, w = data.shape
+    dst_crs = "EPSG:4326"
+    dst_tf, dst_w, dst_h = calculate_default_transform(crs, dst_crs, w, h, *bounds)
+    dst_data = np.full((dst_h, dst_w), np.nan, dtype=np.float32)
+    reproject(
+        source=data.astype(np.float32),
+        destination=dst_data,
+        src_transform=transform,
+        src_crs=crs,
+        dst_transform=dst_tf,
+        dst_crs=dst_crs,
+        src_nodata=np.nan,
+        dst_nodata=np.nan,
+        resampling=Resampling.bilinear,
+    )
+    west, north = dst_tf @ (0, 0)
+    east, south = dst_tf @ (dst_w, dst_h)
+    return dst_data, (west, south, east, north)
 
 
 def calculate_ndvi(red_band: np.ndarray, nir_band: np.ndarray) -> np.ndarray:

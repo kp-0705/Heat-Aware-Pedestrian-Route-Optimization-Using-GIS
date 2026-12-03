@@ -153,3 +153,55 @@ def test_heat_avoidance_routing(scored_graph):
     assert pure_shortest["success"] and heat_avoiding["success"]
     # Heat-avoiding route should have equal or lower average heat score
     assert heat_avoiding["avg_heat_score"] <= pure_shortest["avg_heat_score"] + 1e-4
+
+
+def test_real_satellite_formulas_and_masking():
+    """Verify Landsat L2 scaling, QA_PIXEL masking, manual LST chain, and S2 SCL NDVI."""
+    from modules.real_data import (
+        compute_lst_level2,
+        compute_lst_manual_chain,
+        compute_ndvi_from_s2,
+    )
+
+    # 1. Landsat Level-2 ST_B10 scaling: 47000 * 0.00341802 + 149 - 273.15 = 36.49694 C
+    dn = np.array([[47000, 0], [47000, 47000]], dtype=np.uint16)
+    qa = np.array([[21824, 21824], [21824 | (1 << 3), 21824]], dtype=np.uint16)  # clear vs cloud bit 3
+    lst = compute_lst_level2(dn, qa)
+    assert pytest.approx(float(lst[0, 0]), abs=0.05) == 36.50
+    assert np.isnan(lst[0, 1])  # DN == 0 masked
+    assert np.isnan(lst[1, 0])  # Cloud bit 3 masked
+
+    # 2. Sentinel-2 NDVI with SCL masking
+    b04 = np.array([[1000, 1000], [1000, 1000]], dtype=np.uint16)
+    b08 = np.array([[3000, 3000], [3000, 3000]], dtype=np.uint16)
+    scl = np.array([[4, 9], [3, 5]], dtype=np.uint16)  # 4=veg, 9=cloud high, 3=cloud shadow, 5=bare
+    ndvi = compute_ndvi_from_s2(b04, b08, scl)
+    assert pytest.approx(float(ndvi[0, 0]), abs=0.01) == 0.5
+    assert np.isnan(ndvi[0, 1])  # Cloud masked
+    assert np.isnan(ndvi[1, 0])  # Cloud shadow masked
+
+    # 3. Manual radiative transfer chain sanity check (typical L1 Band 10 DN ~28000 -> ~30-45 C)
+    l1_dn = np.array([[28000]], dtype=np.float32)
+    ndvi_sample = np.array([[0.25]], dtype=np.float32)
+    manual_lst = compute_lst_manual_chain(l1_dn, ndvi_sample)
+    assert 15.0 < float(manual_lst[0, 0]) < 55.0
+
+
+def test_read_raster_raw_dn_autoscale_and_reproject(tmp_path):
+    """Verify read_raster auto-scales raw ST_B10 DN (>1000) and reprojects to EPSG:32643."""
+    import rasterio
+    from rasterio.transform import from_bounds
+
+    raw_tif = tmp_path / "raw_st_b10.tif"
+    arr = np.full((10, 10), 47500.0, dtype=np.float32)
+    tf = from_bounds(77.63, 12.90, 77.66, 12.93, 10, 10)
+    with rasterio.open(
+        raw_tif, "w", driver="GTiff", height=10, width=10, count=1, dtype="float32", crs="EPSG:4326", transform=tf
+    ) as dst:
+        dst.write(arr, 1)
+
+    info = read_raster(raw_tif, target_crs="EPSG:32643", auto_scale_lst=True)
+    assert info["was_scaled_from_dn"] is True
+    assert str(info["crs"]).upper() == "EPSG:32643"
+    expected_c = (47500.0 * 0.00341802 + 149.0) - 273.15
+    assert pytest.approx(info["mean"], abs=0.2) == expected_c

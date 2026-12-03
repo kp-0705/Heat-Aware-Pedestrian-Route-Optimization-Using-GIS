@@ -14,7 +14,9 @@ test_map_output.html
 # Temporary cache
 cache/
 
-# User uploads in processed data (keep sample intact)
+# User uploads & raw satellite windows (keep sample intact)
+data/raw/*
+!data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
 

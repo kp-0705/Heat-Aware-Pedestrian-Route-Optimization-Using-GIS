@@ -10,6 +10,7 @@ import numpy as np
 import networkx as nx
 from shapely.geometry import LineString, Point
 import rasterio
+from pyproj import Transformer
 
 from modules.satellite_processing import normalize_raster
 
@@ -56,22 +57,33 @@ def sample_raster_along_geometry(geom: LineString,
                                  raster_data: np.ndarray,
                                  transform: Any,
                                  num_samples: int = 5,
-                                 default_val: float = 0.5) -> float:
+                                 default_val: float = 0.5,
+                                 coord_transformer: Optional[Transformer] = None) -> float:
     """Sample raster cells at regular intervals along a LineString geometry and return average."""
     if geom is None or geom.is_empty:
         return default_val
 
-    # Sample points along normalized distance [0.0, 1.0]
     sample_fractions = np.linspace(0.0, 1.0, num_samples)
     values = []
 
     for frac in sample_fractions:
         pt = geom.interpolate(frac, normalized=True)
-        lon, lat = pt.x, pt.y
-        val = sample_raster_at_point(raster_data, transform, lon, lat, default_val)
+        x, y = pt.x, pt.y
+        if coord_transformer is not None:
+            x, y = coord_transformer.transform(x, y)
+        val = sample_raster_at_point(raster_data, transform, x, y, default_val)
         values.append(val)
 
     return float(np.mean(values)) if values else default_val
+
+
+def _make_crs_transformer(graph_crs: Any, raster_crs: Any) -> Optional[Transformer]:
+    """Build pyproj Transformer if graph CRS and raster CRS differ."""
+    if not graph_crs or not raster_crs:
+        return None
+    if str(graph_crs).upper() == str(raster_crs).upper():
+        return None
+    return Transformer.from_crs(graph_crs, raster_crs, always_xy=True)
 
 
 def calculate_heat_scores(G: nx.Graph,
@@ -104,6 +116,10 @@ def calculate_heat_scores(G: nx.Graph,
     nx.Graph
         Graph with updated edge attributes: 'heat_score', 'heat_cost', 'raw_lst', 'raw_ndvi'.
     """
+    # Determine CRS transformers between graph CRS and raster CRS
+    graph_crs = G.graph.get("crs", "EPSG:4326")
+    lst_transformer = _make_crs_transformer(graph_crs, lst_raster.get("crs"))
+
     # 1. Normalize LST raster to [0, 1]
     lst_data = lst_raster["data"]
     lst_transform = lst_raster["transform"]
@@ -115,11 +131,13 @@ def calculate_heat_scores(G: nx.Graph,
     if has_ndvi:
         ndvi_data = ndvi_raster["data"]
         ndvi_transform = ndvi_raster["transform"]
+        ndvi_transformer = _make_crs_transformer(graph_crs, ndvi_raster.get("crs"))
         norm_ndvi = normalize_raster(ndvi_data, clip_percentiles=(2.0, 98.0))
         mean_norm_ndvi = float(np.nanmean(norm_ndvi)) if not np.isnan(np.nanmean(norm_ndvi)) else 0.5
     else:
         norm_ndvi = None
         ndvi_transform = None
+        ndvi_transformer = None
         mean_norm_ndvi = 0.0
 
     # 3. Iterate edges and assign heat scores
@@ -136,13 +154,15 @@ def calculate_heat_scores(G: nx.Graph,
 
         # Sample normalized LST
         sampled_norm_lst = sample_raster_along_geometry(
-            geom, norm_lst, lst_transform, num_samples=5, default_val=mean_norm_lst
+            geom, norm_lst, lst_transform, num_samples=5, default_val=mean_norm_lst,
+            coord_transformer=lst_transformer
         )
 
         # Sample NDVI if available
         if has_ndvi:
             sampled_norm_ndvi = sample_raster_along_geometry(
-                geom, norm_ndvi, ndvi_transform, num_samples=5, default_val=mean_norm_ndvi
+                geom, norm_ndvi, ndvi_transform, num_samples=5, default_val=mean_norm_ndvi,
+                coord_transformer=ndvi_transformer
             )
             # Vegetation cooling mitigation: tree canopy reduces effective pedestrian surface exposure
             effective_heat = sampled_norm_lst * (1.0 - 0.35 * sampled_norm_ndvi)
@@ -154,7 +174,8 @@ def calculate_heat_scores(G: nx.Graph,
 
         # Sample raw temperature for physical context
         raw_lst = sample_raster_along_geometry(
-            geom, lst_data, lst_transform, num_samples=3, default_val=lst_raster.get("mean", 32.0)
+            geom, lst_data, lst_transform, num_samples=3, default_val=lst_raster.get("mean", 32.0),
+            coord_transformer=lst_transformer
         )
 
         data["heat_score"] = round(effective_heat, 4)

@@ -13,7 +13,7 @@ import plotly.graph_objects as go
 import plotly.express as px
 
 from modules.data_loader import MAP_CENTER, DEFAULT_ZOOM
-from modules.satellite_processing import raster_to_png_data_url
+from modules.satellite_processing import raster_to_png_data_url, get_wgs84_overlay
 
 
 def build_folium_map(center: Tuple[float, float] = MAP_CENTER,
@@ -64,12 +64,12 @@ def build_folium_map(center: Tuple[float, float] = MAP_CENTER,
         control=True
     ).add_to(m)
 
-    # 1. Overlay LST Raster
+    # 1. Overlay LST Raster (reproject to EPSG:4326 if needed for Leaflet ImageOverlay)
     if lst_raster is not None and "data" in lst_raster:
         try:
-            west, south, east, north = lst_raster["bounds"]
+            lst_disp, (west, south, east, north) = get_wgs84_overlay(lst_raster)
             lst_url = raster_to_png_data_url(
-                lst_raster["data"],
+                lst_disp,
                 colormap_name="turbo",
                 alpha=0.62
             )
@@ -88,9 +88,9 @@ def build_folium_map(center: Tuple[float, float] = MAP_CENTER,
     # 2. Overlay NDVI Raster
     if ndvi_raster is not None and "data" in ndvi_raster:
         try:
-            west, south, east, north = ndvi_raster["bounds"]
+            ndvi_disp, (west, south, east, north) = get_wgs84_overlay(ndvi_raster)
             ndvi_url = raster_to_png_data_url(
-                ndvi_raster["data"],
+                ndvi_disp,
                 colormap_name="YlGn",
                 vmin=-0.1,
                 vmax=0.75,
