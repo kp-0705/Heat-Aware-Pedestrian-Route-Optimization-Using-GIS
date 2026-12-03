@@ -213,3 +213,41 @@ def update_edge_costs(G: nx.Graph, lambda_weight: float) -> nx.Graph:
         heat_score = float(data.get("heat_score", 0.5))
         data["heat_cost"] = length * (1.0 + lambda_val * heat_score)
     return G
+
+
+def export_edges_geopackage(G: nx.Graph, out_path: Any) -> Any:
+    """Export scored pedestrian network edges to GeoPackage (.gpkg) for QGIS inspection.
+
+    Includes columns: u, v, length, heat_score, ndvi_score, raw_lst, highway, geometry.
+    """
+    from pathlib import Path
+    import geopandas as gpd
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    crs = G.graph.get("crs", "EPSG:32643")
+
+    rows = []
+    for u, v, data in G.edges(data=True):
+        geom = data.get("geometry")
+        if geom is None:
+            geom = LineString([(G.nodes[u]["x"], G.nodes[u]["y"]), (G.nodes[v]["x"], G.nodes[v]["y"])])
+        hw = data.get("highway", "unclassified")
+        if isinstance(hw, list):
+            hw = ",".join(str(x) for x in hw)
+        rows.append(
+            {
+                "u": str(u),
+                "v": str(v),
+                "length": round(float(data.get("length", 0.0)), 3),
+                "heat_score": float(data.get("heat_score", 0.5)),
+                "ndvi_score": float(data.get("ndvi_score", 0.0)),
+                "raw_lst": float(data.get("raw_lst", 32.0)),
+                "highway": str(hw),
+                "geometry": geom,
+            }
+        )
+
+    gdf = gpd.GeoDataFrame(rows, crs=crs)
+    gdf.to_file(out_path, layer="edges_heat", driver="GPKG")
+    return out_path

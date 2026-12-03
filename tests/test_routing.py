@@ -279,3 +279,18 @@ def test_configurable_heat_weights_and_route_exposure(scored_graph):
         ed = min(G.get_edge_data(path[i], path[i + 1]).values(), key=lambda d: d["heat_cost"])
         expected_exp += float(ed["length"]) * float(ed["heat_score"])
     assert pytest.approx(res["route_heat_exposure"], abs=0.05) == expected_exp
+
+
+def test_edges_geopackage_export(tmp_path, scored_graph):
+    """Verify GeoPackage export creates edges_heat layer with required QGIS columns."""
+    import geopandas as gpd
+    from modules.heat_scoring import export_edges_geopackage
+
+    gpkg_path = tmp_path / "edges_heat_test.gpkg"
+    export_edges_geopackage(scored_graph, gpkg_path)
+    assert gpkg_path.exists()
+
+    gdf = gpd.read_file(gpkg_path, layer="edges_heat")
+    for col in ("heat_score", "ndvi_score", "raw_lst", "length", "geometry"):
+        assert col in gdf.columns
+    assert len(gdf) == len(scored_graph.edges)
