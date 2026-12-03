@@ -27,6 +27,10 @@ from modules.data_loader import (
     REAL_NDVI_PATH,
     REAL_SATELLITE_META_PATH,
     REAL_GRAPH_PATH,
+    REAL_PARKS_PATH,
+    REAL_WATER_PATH,
+    BENCHMARK_CSV_PATH,
+    BENCHMARK_SUMMARY_PATH,
     WORKING_CRS,
     get_bounding_box,
     list_sample_landmarks,
@@ -62,7 +66,8 @@ from modules.evaluation import (
 from modules.visualization import (
     build_folium_map,
     create_tradeoff_chart,
-    create_algorithm_comparison_chart
+    create_algorithm_comparison_chart,
+    create_benchmark_boxplots,
 )
 
 # Set Streamlit page configuration
@@ -595,6 +600,43 @@ with tabs[3]:
             - Because minimum possible edge cost is $\text{Distance} \times 1 = \text{Distance}$, the straight-line distance is mathematically guaranteed to never exceed the actual path cost ($h(n) \le c^*(n)$).
             - This directs the search cone tightly toward the destination, pruning irrelevant subgraphs and reducing expanded nodes significantly.
             """)
+
+    # Multi-pair statistical benchmark section
+    st.markdown("---")
+    st.markdown("### 📚 Multi-Pair Statistical Benchmark (100+ OD Pairs × 5 λ Values)")
+    if BENCHMARK_CSV_PATH.exists() and BENCHMARK_SUMMARY_PATH.exists():
+        df_bench = pd.read_csv(BENCHMARK_CSV_PATH)
+        with open(BENCHMARK_SUMMARY_PATH, "r", encoding="utf-8") as f:
+            bench_summary = json.load(f)
+
+        bc1, bc2, bc3, bc4 = st.columns(4)
+        with bc1:
+            st.metric("OD Pairs Tested", f"{bench_summary['num_pairs']} pairs")
+        with bc2:
+            st.metric("Timing Repeats", f"{bench_summary['repeats_per_pair']}x / pair")
+        with bc3:
+            st.metric("Mean Runtime Speedup (A*)", f"{bench_summary['overall_mean_speedup']:.2f}x")
+        with bc4:
+            st.metric("Mean Node Pruning (A*)", f"{bench_summary['overall_mean_node_pruning_pct']:.1f}%")
+
+        st.dataframe(pd.DataFrame(bench_summary["per_lambda"]), use_container_width=True, hide_index=True)
+
+        fig_rt, fig_nd, fig_trade = create_benchmark_boxplots(df_bench)
+        btab1, btab2, btab3 = st.tabs([
+            "⏱️ Runtime Boxplot",
+            "🕸️ Expanded Nodes Boxplot",
+            "📈 Detour vs Heat Trade-off",
+        ])
+        with btab1:
+            st.plotly_chart(fig_rt, use_container_width=True)
+        with btab2:
+            st.plotly_chart(fig_nd, use_container_width=True)
+        with btab3:
+            st.plotly_chart(fig_trade, use_container_width=True)
+
+        st.info(f"**Benchmark Conclusion:** {bench_summary['conclusion']}")
+    else:
+        st.warning("Multi-pair benchmark not generated yet. Run `py scripts/benchmark.py` to generate `outputs/benchmark.csv`.")
 
 
 # ==============================================================================

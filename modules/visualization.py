@@ -281,6 +281,75 @@ def create_tradeoff_chart(shortest_res: Dict[str, Any],
     return fig
 
 
+def create_benchmark_boxplots(df) -> Tuple[go.Figure, go.Figure, go.Figure]:
+    """Create Plotly multi-pair benchmark figures (runtime boxplot, nodes boxplot, trade-off scatter)."""
+    df_plot = df.copy()
+    df_plot["lambda_str"] = df_plot["lambda"].apply(lambda x: f"λ = {x:g}")
+
+    # 1. Runtime boxplot
+    rt_long = df_plot.melt(
+        id_vars=["pair_id", "lambda_str"],
+        value_vars=["dijkstra_runtime_ms", "astar_runtime_ms"],
+        var_name="Algorithm",
+        value_name="Runtime (ms)",
+    )
+    rt_long["Algorithm"] = rt_long["Algorithm"].map(
+        {"dijkstra_runtime_ms": "Dijkstra", "astar_runtime_ms": "A* Search"}
+    )
+    fig_rt = px.box(
+        rt_long,
+        x="lambda_str",
+        y="Runtime (ms)",
+        color="Algorithm",
+        color_discrete_map={"Dijkstra": "#457b9d", "A* Search": "#06d6a0"},
+        title="Multi-Pair Runtime Distribution per λ (Median of 5 Repeats)",
+        labels={"lambda_str": "Heat Sensitivity (λ)"},
+        template="plotly_white",
+    )
+    fig_rt.update_layout(height=380)
+
+    # 2. Expanded nodes boxplot
+    nd_long = df_plot.melt(
+        id_vars=["pair_id", "lambda_str"],
+        value_vars=["dijkstra_nodes", "astar_nodes"],
+        var_name="Algorithm",
+        value_name="Expanded Nodes",
+    )
+    nd_long["Algorithm"] = nd_long["Algorithm"].map(
+        {"dijkstra_nodes": "Dijkstra", "astar_nodes": "A* Search"}
+    )
+    fig_nd = px.box(
+        nd_long,
+        x="lambda_str",
+        y="Expanded Nodes",
+        color="Algorithm",
+        color_discrete_map={"Dijkstra": "#457b9d", "A* Search": "#06d6a0"},
+        title="Multi-Pair Expanded Graph Nodes per λ",
+        labels={"lambda_str": "Heat Sensitivity (λ)"},
+        template="plotly_white",
+    )
+    fig_nd.update_layout(height=380)
+
+    # 3. Trade-off scatter (for lambda > 0)
+    sub = df_plot[df_plot["lambda"] > 0]
+    fig_trade = px.scatter(
+        sub,
+        x="detour_pct",
+        y="avg_heat_reduction_pct",
+        color="lambda_str",
+        hover_data=["pair_id", "shortest_distance_m", "heat_distance_m"],
+        title="Trade-off Across 120 OD Pairs: Detour % vs Heat Exposure Reduction %",
+        labels={
+            "detour_pct": "Distance Detour (%)",
+            "avg_heat_reduction_pct": "Avg Heat Score Reduction (%)",
+            "lambda_str": "Heat Sensitivity",
+        },
+        template="plotly_white",
+    )
+    fig_trade.update_layout(height=380)
+    return fig_rt, fig_nd, fig_trade
+
+
 def create_algorithm_comparison_chart(dijkstra_res: Dict[str, Any],
                                      astar_res: Dict[str, Any]) -> go.Figure:
     """Plotly chart comparing Dijkstra and A* Search in expanded nodes and runtime."""
@@ -330,3 +399,72 @@ def create_algorithm_comparison_chart(dijkstra_res: Dict[str, Any],
         height=380
     )
     return fig
+
+
+def create_benchmark_boxplots(df) -> Tuple[go.Figure, go.Figure, go.Figure]:
+    """Create Plotly multi-pair benchmark figures (runtime boxplot, nodes boxplot, trade-off scatter)."""
+    df_plot = df.copy()
+    df_plot["lambda_str"] = df_plot["lambda"].apply(lambda x: f"λ = {x:g}")
+
+    # 1. Runtime boxplot
+    rt_long = df_plot.melt(
+        id_vars=["pair_id", "lambda_str"],
+        value_vars=["dijkstra_runtime_ms", "astar_runtime_ms"],
+        var_name="Algorithm",
+        value_name="Runtime (ms)",
+    )
+    rt_long["Algorithm"] = rt_long["Algorithm"].map(
+        {"dijkstra_runtime_ms": "Dijkstra", "astar_runtime_ms": "A* Search"}
+    )
+    fig_rt = px.box(
+        rt_long,
+        x="lambda_str",
+        y="Runtime (ms)",
+        color="Algorithm",
+        color_discrete_map={"Dijkstra": "#457b9d", "A* Search": "#06d6a0"},
+        title="Multi-Pair Runtime Distribution per λ (Median of 5 Repeats)",
+        labels={"lambda_str": "Heat Sensitivity (λ)"},
+        template="plotly_white",
+    )
+    fig_rt.update_layout(height=380)
+
+    # 2. Expanded nodes boxplot
+    nd_long = df_plot.melt(
+        id_vars=["pair_id", "lambda_str"],
+        value_vars=["dijkstra_nodes", "astar_nodes"],
+        var_name="Algorithm",
+        value_name="Expanded Nodes",
+    )
+    nd_long["Algorithm"] = nd_long["Algorithm"].map(
+        {"dijkstra_nodes": "Dijkstra", "astar_nodes": "A* Search"}
+    )
+    fig_nd = px.box(
+        nd_long,
+        x="lambda_str",
+        y="Expanded Nodes",
+        color="Algorithm",
+        color_discrete_map={"Dijkstra": "#457b9d", "A* Search": "#06d6a0"},
+        title="Multi-Pair Expanded Graph Nodes per λ",
+        labels={"lambda_str": "Heat Sensitivity (λ)"},
+        template="plotly_white",
+    )
+    fig_nd.update_layout(height=380)
+
+    # 3. Trade-off scatter (for lambda > 0)
+    sub = df_plot[df_plot["lambda"] > 0]
+    fig_trade = px.scatter(
+        sub,
+        x="detour_pct",
+        y="avg_heat_reduction_pct",
+        color="lambda_str",
+        hover_data=["pair_id", "shortest_distance_m", "heat_distance_m"],
+        title="Trade-off Across 120 OD Pairs: Detour % vs Heat Exposure Reduction %",
+        labels={
+            "detour_pct": "Distance Detour (%)",
+            "avg_heat_reduction_pct": "Avg Heat Score Reduction (%)",
+            "lambda_str": "Heat Sensitivity",
+        },
+        template="plotly_white",
+    )
+    fig_trade.update_layout(height=380)
+    return fig_rt, fig_nd, fig_trade

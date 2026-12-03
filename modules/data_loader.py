@@ -12,11 +12,13 @@ DATA_DIR = BASE_DIR / "data"
 RAW_DATA_DIR = DATA_DIR / "raw"
 SAMPLE_DATA_DIR = DATA_DIR / "sample"
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
+OUTPUTS_DIR = BASE_DIR / "outputs"
 
 # Ensure directories exist
 RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
 SAMPLE_DATA_DIR.mkdir(parents=True, exist_ok=True)
 PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)
+OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Study Area: HSR Layout, Bengaluru, Karnataka, India
 # EPSG: 4326 (WGS84 Lat/Lon) and EPSG: 32643 (UTM Zone 43N)
@@ -58,6 +60,11 @@ REAL_GRAPH_PATH = PROCESSED_DATA_DIR / "hsr_walk.graphml"
 REAL_PARKS_PATH = PROCESSED_DATA_DIR / "hsr_parks.geojson"
 REAL_WATER_PATH = PROCESSED_DATA_DIR / "hsr_water.geojson"
 EDGES_GPKG_PATH = PROCESSED_DATA_DIR / "edges_heat.gpkg"
+
+# Benchmark and analysis output paths
+BENCHMARK_CSV_PATH = OUTPUTS_DIR / "benchmark.csv"
+BENCHMARK_SUMMARY_PATH = OUTPUTS_DIR / "benchmark_summary.json"
+SENSITIVITY_PNG_PATH = OUTPUTS_DIR / "sensitivity.png"
 
 
 def get_bounding_box(custom_bbox: Dict[str, float] = None) -> Dict[str, float]:
