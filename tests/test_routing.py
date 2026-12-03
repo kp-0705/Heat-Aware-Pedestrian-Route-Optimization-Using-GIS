@@ -205,3 +205,23 @@ def test_read_raster_raw_dn_autoscale_and_reproject(tmp_path):
     assert str(info["crs"]).upper() == "EPSG:32643"
     expected_c = (47500.0 * 0.00341802 + 149.0) - 273.15
     assert pytest.approx(info["mean"], abs=0.2) == expected_c
+
+
+def test_real_osm_network_and_nearest_node():
+    """Verify real OSM walk graph (EPSG:32643), OSM parks/water, and osmnx nearest_nodes."""
+    from modules.road_network import get_pedestrian_network, get_parks_and_water, find_nearest_node
+    from modules.data_loader import LANDMARK_PRESETS
+
+    G = get_pedestrian_network(DEFAULT_BBOX, use_cache=True)
+    assert str(G.graph.get("crs")).upper() == "EPSG:32643"
+    assert G.graph.get("is_synthetic_fallback") is False
+    assert len(G.nodes) > 1000
+
+    lat, lon = LANDMARK_PRESETS["Sector 1 - BDA Complex (Commercial/Warm)"]
+    node_id = find_nearest_node(G, lat, lon)
+    assert node_id in G.nodes
+    assert "utm_x" in G.nodes[node_id] and "utm_y" in G.nodes[node_id]
+
+    parks, water = get_parks_and_water(DEFAULT_BBOX, fetch_online=False)
+    assert len(parks) >= 4
+    assert len(water) >= 1

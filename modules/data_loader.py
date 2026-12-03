@@ -55,6 +55,8 @@ REAL_LST_PATH = PROCESSED_DATA_DIR / "lst_c.tif"
 REAL_NDVI_PATH = PROCESSED_DATA_DIR / "ndvi.tif"
 REAL_SATELLITE_META_PATH = PROCESSED_DATA_DIR / "satellite_metadata.json"
 REAL_GRAPH_PATH = PROCESSED_DATA_DIR / "hsr_walk.graphml"
+REAL_PARKS_PATH = PROCESSED_DATA_DIR / "hsr_parks.geojson"
+REAL_WATER_PATH = PROCESSED_DATA_DIR / "hsr_water.geojson"
 EDGES_GPKG_PATH = PROCESSED_DATA_DIR / "edges_heat.gpkg"
 
 

@@ -14,6 +14,9 @@ import heapq
 from typing import Dict, Any, List, Tuple, Optional
 import networkx as nx
 from shapely.geometry import LineString
+from pyproj import Transformer
+
+_TO_WGS84 = Transformer.from_crs("EPSG:32643", "EPSG:4326", always_xy=True)
 
 
 def heuristic_straight_line_utm(u: int, target: int, G: nx.Graph) -> float:
@@ -50,7 +53,18 @@ def extract_path_metrics(G: nx.Graph, path: List[int], weight: str = "heat_cost"
     weighted_lst_sum = 0.0
     coords: List[Tuple[float, float]] = []
 
-    coords.append((G.nodes[path[0]]["y"], G.nodes[path[0]]["x"]))
+    is_utm = "32643" in str(G.graph.get("crs", "")).upper()
+
+    def _node_latlon(node_id: int) -> Tuple[float, float]:
+        nd = G.nodes[node_id]
+        if "lat" in nd and "lon" in nd:
+            return (float(nd["lat"]), float(nd["lon"]))
+        if is_utm:
+            lon, lat = _TO_WGS84.transform(float(nd["x"]), float(nd["y"]))
+            return (float(lat), float(lon))
+        return (float(nd["y"]), float(nd["x"]))
+
+    coords.append(_node_latlon(path[0]))
 
     for i in range(len(path) - 1):
         u, v = path[i], path[i + 1]
@@ -71,14 +85,23 @@ def extract_path_metrics(G: nx.Graph, path: List[int], weight: str = "heat_cost"
         weighted_heat_sum += length * heat
         weighted_lst_sum += length * raw_lst
 
-        # Extract geometry vertices if available
+        # Extract geometry vertices in (lat, lon) order for Folium
         geom = edge_data.get("geometry")
         if geom is not None and hasattr(geom, "coords"):
-            # Add interior coordinates in lat, lon order (skip first to avoid duplicates)
-            for pt in list(geom.coords)[1:]:
-                coords.append((pt[1], pt[0]))
+            pts = list(geom.coords)
+            # Ensure geometry orientation matches traversal u -> v
+            if is_utm:
+                ux, uy = float(G.nodes[u]["x"]), float(G.nodes[u]["y"])
+                if math.hypot(pts[0][0] - ux, pts[0][1] - uy) > math.hypot(pts[-1][0] - ux, pts[-1][1] - uy):
+                    pts = list(reversed(pts))
+                for px, py in pts[1:]:
+                    lon, lat = _TO_WGS84.transform(px, py)
+                    coords.append((float(lat), float(lon)))
+            else:
+                for pt in pts[1:]:
+                    coords.append((pt[1], pt[0]))
         else:
-            coords.append((G.nodes[v]["y"], G.nodes[v]["x"]))
+            coords.append(_node_latlon(v))
 
     avg_heat = (weighted_heat_sum / total_dist) if total_dist > 0 else 0.0
     avg_lst = (weighted_lst_sum / total_dist) if total_dist > 0 else 32.0

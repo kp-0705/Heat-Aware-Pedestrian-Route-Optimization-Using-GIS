@@ -26,7 +26,7 @@ from modules.data_loader import (
     REAL_LST_PATH,
     REAL_NDVI_PATH,
     REAL_SATELLITE_META_PATH,
-    SAMPLE_GRAPH_PATH,
+    REAL_GRAPH_PATH,
     WORKING_CRS,
     get_bounding_box,
     list_sample_landmarks,
@@ -173,9 +173,9 @@ def load_real_satellite_metadata():
 
 @st.cache_resource(show_spinner=False)
 def load_network_and_amenities(bbox_dict):
-    """Load pedestrian graph and natural amenities."""
-    G = get_pedestrian_network(bbox=bbox_dict, use_cache=True, cache_path=SAMPLE_GRAPH_PATH)
-    parks_gdf, water_gdf = get_parks_and_water(bbox=bbox_dict)
+    """Load real OSM pedestrian graph (projected EPSG:32643) and OSM parks/water amenities."""
+    G = get_pedestrian_network(bbox=bbox_dict, use_cache=True, cache_path=REAL_GRAPH_PATH)
+    parks_gdf, water_gdf = get_parks_and_water(bbox=bbox_dict, fetch_online=True)
     return G, parks_gdf, water_gdf
 
 
@@ -309,6 +309,19 @@ with tabs[0]:
         scale_note = " (auto-converted from raw ST_B10 DN)" if lst_raster.get("was_scaled_from_dn") else ""
         st.markdown(
             f'<div class="status-badge-live">🛰️ USER SATELLITE MODE ACTIVE: Using uploaded GeoTIFF observations{scale_note}.</div>',
+            unsafe_allow_html=True
+        )
+
+    is_fallback_net = str(G.graph.get("is_synthetic_fallback", False)).lower() == "true"
+    net_label = G.graph.get("network_source", "OpenStreetMap")
+    if is_fallback_net:
+        st.markdown(
+            f'<div class="status-badge-demo">⚠️ OFFLINE NETWORK FALLBACK: {net_label} ({len(G.nodes)} nodes, {len(G.edges)} edges)</div>',
+            unsafe_allow_html=True
+        )
+    else:
+        st.markdown(
+            f'<div class="status-badge-live">🛣️ REAL OSM NETWORK ACTIVE: {net_label} | {len(G.nodes):,} nodes, {len(G.edges):,} edges | Parks: {len(parks_gdf)}, Water bodies: {len(water_gdf)}</div>',
             unsafe_allow_html=True
         )
 
