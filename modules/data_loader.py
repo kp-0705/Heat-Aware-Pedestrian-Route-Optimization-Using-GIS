@@ -39,12 +39,12 @@ DEFAULT_ZOOM = 15
 LANDMARK_PRESETS: Dict[str, Tuple[float, float]] = {
     "Sector 4 - Agara Lake Walkway (Cool/Water)": (12.9230, 77.6360),
     "Sector 1 - BDA Complex (Commercial/Warm)": (12.9165, 77.6515),
-    "Sector 2 - Sector 2 Park (Vegetated/Cool)": (12.9102, 77.6520),
+    "Sector 2 - Swabhiman Park (Vegetated/Cool)": (12.91099, 77.64051),
     "Sector 3 - HSR Club / Residential (Moderate)": (12.9090, 77.6430),
     "Sector 5 - BMTC Depot / 5th Main (Paved/Warm)": (12.9150, 77.6380),
     "Sector 6 - Outer Ring Road Junction (Commercial/High Heat)": (12.9170, 77.6320),
     "Sector 7 - Teachers Colony (Shaded Residential)": (12.9260, 77.6430),
-    "HSR Central Park - Sector 2/3 (Dense Green Space)": (12.9130, 77.6475)
+    "Sector 1 - Hemavati Park (Dense Green Space)": (12.91630, 77.64814)
 }
 
 # Standard demo file paths

@@ -64,10 +64,13 @@ def build_folium_map(center: Tuple[float, float] = MAP_CENTER,
         control=True
     ).add_to(m)
 
+    aoi_bounds = None
+
     # 1. Overlay LST Raster (reproject to EPSG:4326 if needed for Leaflet ImageOverlay)
     if lst_raster is not None and "data" in lst_raster:
         try:
             lst_disp, (west, south, east, north) = get_wgs84_overlay(lst_raster)
+            aoi_bounds = [[south, west], [north, east]]
             lst_url = raster_to_png_data_url(
                 lst_disp,
                 colormap_name="turbo",
@@ -189,40 +192,53 @@ def build_folium_map(center: Tuple[float, float] = MAP_CENTER,
             icon=folium.Icon(color="red", icon="flag-checkered", prefix="fa")
         ).add_to(m)
 
-    # Custom Floating Legend
+    # Custom Floating Legend (bottom-right, above attribution, theme-safe high contrast)
     legend_html = """
     <div style="
-        position: fixed; 
-        bottom: 24px; left: 24px; width: 230px; height: auto;
-        background-color: rgba(255, 255, 255, 0.95);
-        border: 2px solid #333; border-radius: 8px; z-index: 9999;
-        font-family: Arial, sans-serif; font-size: 12px; padding: 10px;
-        box-shadow: 2px 2px 6px rgba(0,0,0,0.3);
+        position: fixed;
+        bottom: 28px;
+        right: 16px;
+        width: 240px;
+        background: #ffffff;
+        color: #111111;
+        opacity: 1;
+        border: 1px solid #999;
+        border-radius: 6px;
+        padding: 8px 10px;
+        font: 13px/1.4 Arial, sans-serif;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+        z-index: 9999;
     ">
-        <b style="font-size: 13px;">🗺️ Route Map Legend</b><br>
-        <div style="margin-top: 6px;">
-            <span style="display:inline-block; width:18px; height:4px; background:#e63946; border-top:2px dashed #e63946;"></span>
-            <b>Shortest Route</b> (Direct)
+        <div style="font-weight: 700; color: #111111; margin-bottom: 6px;">Route Map Legend</div>
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+            <span style="display:inline-block; width:14px; height:14px; background:#e63946; border:1px solid #333; flex-shrink:0;"></span>
+            <span style="color:#111111;">Shortest Route (Direct)</span>
         </div>
-        <div style="margin-top: 4px;">
-            <span style="display:inline-block; width:18px; height:5px; background:#06d6a0;"></span>
-            <b>Heat-Aware Route</b> (Shaded)
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+            <span style="display:inline-block; width:14px; height:14px; background:#06d6a0; border:1px solid #333; flex-shrink:0;"></span>
+            <span style="color:#111111;">Heat-Aware Route (Shaded)</span>
         </div>
-        <div style="margin-top: 4px;">
-            <span style="display:inline-block; width:12px; height:12px; background:#2d6a4f; opacity:0.6;"></span>
-            <b>Parks / Green Spaces</b>
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+            <span style="display:inline-block; width:14px; height:14px; background:#2d6a4f; border:1px solid #333; flex-shrink:0;"></span>
+            <span style="color:#111111;">Parks / Green Spaces</span>
         </div>
-        <div style="margin-top: 4px;">
-            <span style="display:inline-block; width:12px; height:12px; background:#0077b6; opacity:0.6;"></span>
-            <b>Agara Lake (Water)</b>
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <span style="display:inline-block; width:14px; height:14px; background:#0077b6; border:1px solid #333; flex-shrink:0;"></span>
+            <span style="color:#111111;">Agara Lake / Water</span>
         </div>
-        <div style="margin-top: 6px; font-size: 10px; color: #666; border-top: 1px solid #ccc; padding-top: 4px;">
-            🔥 Red/Yellow: High Heat<br>
-            🌿 Green/Blue: Low Heat / Shade
+        <div style="border-top: 1px solid #ccc; padding-top: 5px;">
+            <div style="height: 10px; width: 100%; border: 1px solid #333; border-radius: 2px; background: linear-gradient(to right, #1d4ed8, #10b981, #facc15, #ef4444); margin-bottom: 3px;"></div>
+            <div style="display: flex; justify-content: space-between; font-size: 11px;">
+                <span style="color:#111111;">Green/Blue: Low Heat</span>
+                <span style="color:#111111;">Red/Yellow: High Heat</span>
+            </div>
         </div>
     </div>
     """
     m.get_root().html.add_child(folium.Element(legend_html))
+
+    if aoi_bounds is not None:
+        m.fit_bounds(aoi_bounds)
 
     # Add Layer Control
     folium.LayerControl(collapsed=False).add_to(m)
@@ -279,192 +295,3 @@ def create_tradeoff_chart(shortest_res: Dict[str, Any],
         height=380
     )
     return fig
-
-
-def create_benchmark_boxplots(df) -> Tuple[go.Figure, go.Figure, go.Figure]:
-    """Create Plotly multi-pair benchmark figures (runtime boxplot, nodes boxplot, trade-off scatter)."""
-    df_plot = df.copy()
-    df_plot["lambda_str"] = df_plot["lambda"].apply(lambda x: f"λ = {x:g}")
-
-    # 1. Runtime boxplot
-    rt_long = df_plot.melt(
-        id_vars=["pair_id", "lambda_str"],
-        value_vars=["dijkstra_runtime_ms", "astar_runtime_ms"],
-        var_name="Algorithm",
-        value_name="Runtime (ms)",
-    )
-    rt_long["Algorithm"] = rt_long["Algorithm"].map(
-        {"dijkstra_runtime_ms": "Dijkstra", "astar_runtime_ms": "A* Search"}
-    )
-    fig_rt = px.box(
-        rt_long,
-        x="lambda_str",
-        y="Runtime (ms)",
-        color="Algorithm",
-        color_discrete_map={"Dijkstra": "#457b9d", "A* Search": "#06d6a0"},
-        title="Multi-Pair Runtime Distribution per λ (Median of 5 Repeats)",
-        labels={"lambda_str": "Heat Sensitivity (λ)"},
-        template="plotly_white",
-    )
-    fig_rt.update_layout(height=380)
-
-    # 2. Expanded nodes boxplot
-    nd_long = df_plot.melt(
-        id_vars=["pair_id", "lambda_str"],
-        value_vars=["dijkstra_nodes", "astar_nodes"],
-        var_name="Algorithm",
-        value_name="Expanded Nodes",
-    )
-    nd_long["Algorithm"] = nd_long["Algorithm"].map(
-        {"dijkstra_nodes": "Dijkstra", "astar_nodes": "A* Search"}
-    )
-    fig_nd = px.box(
-        nd_long,
-        x="lambda_str",
-        y="Expanded Nodes",
-        color="Algorithm",
-        color_discrete_map={"Dijkstra": "#457b9d", "A* Search": "#06d6a0"},
-        title="Multi-Pair Expanded Graph Nodes per λ",
-        labels={"lambda_str": "Heat Sensitivity (λ)"},
-        template="plotly_white",
-    )
-    fig_nd.update_layout(height=380)
-
-    # 3. Trade-off scatter (for lambda > 0)
-    sub = df_plot[df_plot["lambda"] > 0]
-    fig_trade = px.scatter(
-        sub,
-        x="detour_pct",
-        y="avg_heat_reduction_pct",
-        color="lambda_str",
-        hover_data=["pair_id", "shortest_distance_m", "heat_distance_m"],
-        title="Trade-off Across 120 OD Pairs: Detour % vs Heat Exposure Reduction %",
-        labels={
-            "detour_pct": "Distance Detour (%)",
-            "avg_heat_reduction_pct": "Avg Heat Score Reduction (%)",
-            "lambda_str": "Heat Sensitivity",
-        },
-        template="plotly_white",
-    )
-    fig_trade.update_layout(height=380)
-    return fig_rt, fig_nd, fig_trade
-
-
-def create_algorithm_comparison_chart(dijkstra_res: Dict[str, Any],
-                                     astar_res: Dict[str, Any]) -> go.Figure:
-    """Plotly chart comparing Dijkstra and A* Search in expanded nodes and runtime."""
-    algos = ["Dijkstra's Algorithm", "A* Search Algorithm"]
-    nodes = [dijkstra_res.get("expanded_nodes", 0), astar_res.get("expanded_nodes", 0)]
-    runtimes = [dijkstra_res.get("runtime_ms", 0), astar_res.get("runtime_ms", 0)]
-
-    fig = go.Figure()
-
-    # Expanded nodes
-    fig.add_trace(go.Bar(
-        x=algos,
-        y=nodes,
-        name="Expanded Graph Nodes",
-        marker_color=["#457b9d", "#1d3557"],
-        text=[f"{n} nodes" for n in nodes],
-        textposition="auto",
-        yaxis="y1"
-    ))
-
-    # Runtime ms
-    fig.add_trace(go.Scatter(
-        x=algos,
-        y=runtimes,
-        name="Runtime (ms)",
-        mode="markers+lines+text",
-        marker=dict(size=14, color="#e76f51"),
-        line=dict(width=3, color="#e76f51"),
-        text=[f"{t:.2f} ms" for t in runtimes],
-        textposition="bottom center",
-        yaxis="y2"
-    ))
-
-    fig.update_layout(
-        title="Computational Efficiency: Explored Nodes & Execution Time",
-        xaxis=dict(title="Graph Search Algorithm"),
-        yaxis=dict(title="Expanded Nodes (Explored Search Space)", side="left", showgrid=True),
-        yaxis2=dict(
-            title="Execution Time (ms)",
-            side="right",
-            overlaying="y",
-            showgrid=False
-        ),
-        legend=dict(x=0.02, y=1.15, orientation="h"),
-        template="plotly_white",
-        margin=dict(l=40, r=40, t=60, b=40),
-        height=380
-    )
-    return fig
-
-
-def create_benchmark_boxplots(df) -> Tuple[go.Figure, go.Figure, go.Figure]:
-    """Create Plotly multi-pair benchmark figures (runtime boxplot, nodes boxplot, trade-off scatter)."""
-    df_plot = df.copy()
-    df_plot["lambda_str"] = df_plot["lambda"].apply(lambda x: f"λ = {x:g}")
-
-    # 1. Runtime boxplot
-    rt_long = df_plot.melt(
-        id_vars=["pair_id", "lambda_str"],
-        value_vars=["dijkstra_runtime_ms", "astar_runtime_ms"],
-        var_name="Algorithm",
-        value_name="Runtime (ms)",
-    )
-    rt_long["Algorithm"] = rt_long["Algorithm"].map(
-        {"dijkstra_runtime_ms": "Dijkstra", "astar_runtime_ms": "A* Search"}
-    )
-    fig_rt = px.box(
-        rt_long,
-        x="lambda_str",
-        y="Runtime (ms)",
-        color="Algorithm",
-        color_discrete_map={"Dijkstra": "#457b9d", "A* Search": "#06d6a0"},
-        title="Multi-Pair Runtime Distribution per λ (Median of 5 Repeats)",
-        labels={"lambda_str": "Heat Sensitivity (λ)"},
-        template="plotly_white",
-    )
-    fig_rt.update_layout(height=380)
-
-    # 2. Expanded nodes boxplot
-    nd_long = df_plot.melt(
-        id_vars=["pair_id", "lambda_str"],
-        value_vars=["dijkstra_nodes", "astar_nodes"],
-        var_name="Algorithm",
-        value_name="Expanded Nodes",
-    )
-    nd_long["Algorithm"] = nd_long["Algorithm"].map(
-        {"dijkstra_nodes": "Dijkstra", "astar_nodes": "A* Search"}
-    )
-    fig_nd = px.box(
-        nd_long,
-        x="lambda_str",
-        y="Expanded Nodes",
-        color="Algorithm",
-        color_discrete_map={"Dijkstra": "#457b9d", "A* Search": "#06d6a0"},
-        title="Multi-Pair Expanded Graph Nodes per λ",
-        labels={"lambda_str": "Heat Sensitivity (λ)"},
-        template="plotly_white",
-    )
-    fig_nd.update_layout(height=380)
-
-    # 3. Trade-off scatter (for lambda > 0)
-    sub = df_plot[df_plot["lambda"] > 0]
-    fig_trade = px.scatter(
-        sub,
-        x="detour_pct",
-        y="avg_heat_reduction_pct",
-        color="lambda_str",
-        hover_data=["pair_id", "shortest_distance_m", "heat_distance_m"],
-        title="Trade-off Across 120 OD Pairs: Detour % vs Heat Exposure Reduction %",
-        labels={
-            "detour_pct": "Distance Detour (%)",
-            "avg_heat_reduction_pct": "Avg Heat Score Reduction (%)",
-            "lambda_str": "Heat Sensitivity",
-        },
-        template="plotly_white",
-    )
-    fig_trade.update_layout(height=380)
-    return fig_rt, fig_nd, fig_trade

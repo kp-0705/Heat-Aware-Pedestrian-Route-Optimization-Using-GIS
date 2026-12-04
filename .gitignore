@@ -25,3 +25,4 @@ data/processed/*
 .idea/
 Thumbs.db
 .DS_Store
+.venv/

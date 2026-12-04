@@ -61,13 +61,10 @@ from modules.evaluation import (
     evaluate_experiment_a,
     evaluate_experiment_b,
     generate_benchmark_table,
-    generate_interpretation
 )
 from modules.visualization import (
     build_folium_map,
     create_tradeoff_chart,
-    create_algorithm_comparison_chart,
-    create_benchmark_boxplots,
 )
 
 # Set Streamlit page configuration
@@ -259,7 +256,7 @@ w_lst = st.sidebar.slider(
     help="HeatScore = w1*LST_norm + w2*(1 - NDVI_norm). Default w1=0.7, w2=0.3."
 )
 w_ndvi = round(1.0 - w_lst, 2)
-st.sidebar.latex(r"\text{Cost} = \text{Distance} \times (1 + \lambda \times \text{HeatScore})")
+st.sidebar.latex(r"\text{Cost}=L\,(1+\lambda H)")
 
 # Routing Algorithm Selection
 st.sidebar.subheader("🧠 Routing Algorithm")
@@ -296,20 +293,16 @@ with st.spinner("Loading GIS raster layers and pedestrian network..."):
 
 # --- NAVIGATION TABS ---
 tabs = st.tabs([
-    "🏠 1. Home / Overview",
-    "🗺️ 2. Interactive GIS Map",
-    "🧭 3. Route Optimization",
-    "⚡ 4. Algorithm Comparison",
-    "📊 5. Results & Analysis"
+    "Interactive GIS Map",
+    "Route Optimization",
+    "Results"
 ])
 
 # ==============================================================================
-# TAB 1: HOME / PROJECT OVERVIEW
+# ==============================================================================
+# TAB 1: INTERACTIVE GIS MAP
 # ==============================================================================
 with tabs[0]:
-    st.markdown('<div class="main-header">Heat-Aware Pedestrian Route Optimization Using GIS and Open Geospatial Data</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-header">An Open-Source Spatial Graph Analytics System for Thermal-Resilient Active Mobility</div>', unsafe_allow_html=True)
-
     if lst_raster.get("is_demo", False) or raster_mode_key == "demo":
         st.markdown(
             '<div class="status-badge-demo">⚠️ DEMO MODE ACTIVE: Using synthetic illustrative raster data. Not actual satellite observations.</div>',
@@ -339,70 +332,6 @@ with tabs[0]:
             f'<div class="status-badge-demo">⚠️ OFFLINE NETWORK FALLBACK: {net_label} ({len(G.nodes)} nodes, {len(G.edges)} edges)</div>',
             unsafe_allow_html=True
         )
-    else:
-        st.markdown(
-            f'<div class="status-badge-live">🛣️ REAL OSM NETWORK ACTIVE: {net_label} | {len(G.nodes):,} nodes, {len(G.edges):,} edges | Parks: {len(parks_gdf)}, Water bodies: {len(water_gdf)}</div>',
-            unsafe_allow_html=True
-        )
-
-    col1, col2 = st.columns([3, 2])
-
-    with col1:
-        st.markdown(r"""
-        ### 🎯 Project Overview
-        Rapid urbanization has intensified the **Urban Heat Island (UHI)** effect, turning asphalt road networks and paved sidewalks into severe heat traps. Pedestrians navigating urban corridors are disproportionately exposed to elevated land surface temperatures, increasing thermal stress and fatigue.
-
-        This project introduces a **Heat-Aware Pedestrian Routing Framework** that re-evaluates urban walkability:
-        - **Conventional Shortest-Distance Routing:** Minimizes only physical Euclidean walking distance, often directing pedestrians through unshaded, high-heat commercial arterials.
-        - **Heat-Aware Route Optimization:** Minimizes cumulative estimated surface heat exposure by balancing distance against localized thermal penalties ($\lambda$).
-        - **Computational Comparison:** Benchmarks **Dijkstra's Algorithm** and **A* Search** using an admissible straight-line distance heuristic in projected metre coordinates.
-        """)
-
-        st.markdown("""
-        ### 📍 Study Area: HSR Layout, Bengaluru
-        - **Location:** Hosur-Sarjapur Road Layout (HSR Layout), South-East Bengaluru, Karnataka, India.
-        - **Geographic Bounds:** Latitude 12.9020°N to 12.9280°N, Longitude 77.6300°E to 77.6620°E.
-        - **Characteristics:** Mixed urban topography comprising 7 residential sectors, commercial corridors (27th Main, Outer Ring Road), green public parks (Central Park, Sector 2/3/7 parks), and the Agara Lake water ecosystem.
-        """)
-
-    with col2:
-        st.markdown("""
-        ### 🛠️ Free & Open-Source Tech Stack
-        | Component | Technology | Role |
-        | :--- | :--- | :--- |
-        | **Language** | Python 3.12 / 3.13 | Core computational pipeline |
-        | **Web App** | Streamlit | Reactive interactive dashboard |
-        | **GIS Vectors** | GeoPandas, Shapely | Spatial geometry & topology |
-        | **GIS Rasters** | Rasterio | GeoTIFF I/O & affine sampling |
-        | **Road Network** | OSMnx | Pedestrian network from OSM |
-        | **Graph Search** | NetworkX | Dijkstra & A* implementations |
-        | **Interactive Maps** | Folium, Leaflet | Multi-layer slippy web maps |
-        | **Analytics** | Plotly, Pandas, NumPy | Performance benchmarking |
-        """)
-
-        st.markdown(r"""
-        ### 🔄 Engineering Workflow
-        1. **Data Acquisition:** Download walkable road network from OpenStreetMap via OSMnx; load LST & NDVI rasters.
-        2. **Thermal Assignment:** Sample raster cells along road segment geometries; normalize heat scores $[0, 1]$.
-        3. **Edge Costing:** $\text{Cost} = \text{Distance} \times (1 + \lambda \times \text{HeatScore})$.
-        4. **Dual Graph Search:** Execute Dijkstra and A* to find optimal paths.
-        5. **Empirical Evaluation:** Measure execution time, explored nodes, and detour percentage.
-        """)
-
-    st.markdown("""
-    <div class="disclaimer-box">
-        <b>⚠️ Scientific Limitation & Disclaimer:</b><br>
-        Land Surface Temperature (LST) derived from thermal infrared satellite sensors (e.g. Landsat TIRS) measures radiometric skin surface temperature.
-        It is <b>not identical</b> to 2m ambient air temperature, mean radiant temperature (MRT), or physiological thermal comfort indices (PET/UTCI).
-        All computed routes represent <i>estimated surface-heat exposure minimization</i> and must not be interpreted as certified medical comfort or shaded walkways.
-    </div>
-    """, unsafe_allow_html=True)
-
-
-# ==============================================================================
-# TAB 2: INTERACTIVE GIS MAP
-# ==============================================================================
-with tabs[1]:
     st.subheader("🗺️ Interactive GIS Map: Study Area, Thermal Rasters & Routes")
     st.caption("Toggle layers from the top-right layer control: Base Map, LST Heatmap, NDVI Vegetation, Parks, and Agara Lake.")
 
@@ -439,13 +368,32 @@ with tabs[1]:
         show_ndvi_default=False
     )
 
-    st_folium(map_obj, width="100%", height=620, key="interactive_gis_map")
+    click_target = st.radio(
+        "Map Click Sets:",
+        ["None (Pan/Zoom only)", "Origin", "Destination"],
+        horizontal=True,
+        key="map_click_target"
+    )
+    map_data = st_folium(map_obj, width="100%", height=620, key="interactive_gis_map")
+    if map_data and map_data.get("last_clicked") and click_target != "None (Pan/Zoom only)":
+        c_lat = map_data["last_clicked"]["lat"]
+        c_lon = map_data["last_clicked"]["lng"]
+        snap_node = find_nearest_node(G, c_lat, c_lon)
+        snap_coords = (G.nodes[snap_node]["y"], G.nodes[snap_node]["x"])
+        if click_target == "Origin" and st.session_state.get("custom_origin") != snap_coords:
+            st.session_state["custom_origin"] = snap_coords
+            st.session_state["active_origin_coords"] = snap_coords
+            st.rerun()
+        elif click_target == "Destination" and st.session_state.get("custom_dest") != snap_coords:
+            st.session_state["custom_dest"] = snap_coords
+            st.session_state["active_dest_coords"] = snap_coords
+            st.rerun()
 
 
 # ==============================================================================
 # TAB 3: ROUTE OPTIMIZATION
 # ==============================================================================
-with tabs[2]:
+with tabs[1]:
     st.subheader("🧭 Pedestrian Route Optimization Engine")
     st.write("Select an origin and destination within HSR Layout to compute and compare routes.")
 
@@ -454,22 +402,38 @@ with tabs[2]:
     landmarks = list_sample_landmarks()
 
     with col_orig:
+        default_orig_idx = landmarks.index("Sector 5 - BMTC Depot / 5th Main (Paved/Warm)") if "Sector 5 - BMTC Depot / 5th Main (Paved/Warm)" in landmarks else 0
         origin_choice = st.selectbox(
             "Select Origin Landmark:",
             landmarks,
-            index=1  # Sector 1 BDA Complex
+            index=default_orig_idx
         )
-        origin_coords = get_landmark_coords(origin_choice)
-        st.caption(f"Lat: {origin_coords[0]:.4f}, Lon: {origin_coords[1]:.4f}")
+        if "custom_origin" in st.session_state:
+            origin_coords = st.session_state["custom_origin"]
+            st.caption(f"Map-clicked Origin: Lat {origin_coords[0]:.4f}, Lon {origin_coords[1]:.4f}")
+            if st.button("Reset Origin to Preset", key="reset_orig"):
+                del st.session_state["custom_origin"]
+                st.rerun()
+        else:
+            origin_coords = get_landmark_coords(origin_choice)
+            st.caption(f"Lat: {origin_coords[0]:.4f}, Lon: {origin_coords[1]:.4f}")
 
     with col_dest:
+        default_dest_idx = landmarks.index("Sector 1 - Hemavati Park (Dense Green Space)") if "Sector 1 - Hemavati Park (Dense Green Space)" in landmarks else 0
         dest_choice = st.selectbox(
             "Select Destination Landmark:",
             landmarks,
-            index=0  # Sector 4 Agara Lake Walkway
+            index=default_dest_idx
         )
-        dest_coords = get_landmark_coords(dest_choice)
-        st.caption(f"Lat: {dest_coords[0]:.4f}, Lon: {dest_coords[1]:.4f}")
+        if "custom_dest" in st.session_state:
+            dest_coords = st.session_state["custom_dest"]
+            st.caption(f"Map-clicked Destination: Lat {dest_coords[0]:.4f}, Lon {dest_coords[1]:.4f}")
+            if st.button("Reset Destination to Preset", key="reset_dest"):
+                del st.session_state["custom_dest"]
+                st.rerun()
+        else:
+            dest_coords = get_landmark_coords(dest_choice)
+            st.caption(f"Lat: {dest_coords[0]:.4f}, Lon: {dest_coords[1]:.4f}")
 
     btn_compute = st.button("🚀 Calculate Optimal Routes", type="primary", use_container_width=True)
 
@@ -489,8 +453,15 @@ with tabs[2]:
 
         with st.spinner("Computing graph routes and benchmarking algorithms..."):
             shortest_res = dijkstra_routing(G, source_node, target_node, weight="length")
-            heat_dijkstra_res = dijkstra_routing(G, source_node, target_node, weight="heat_cost")
-            heat_astar_res = astar_routing(G, source_node, target_node, weight="heat_cost")
+            if selected_algorithm.startswith("Dijkstra"):
+                heat_dijkstra_res = dijkstra_routing(G, source_node, target_node, weight="heat_cost")
+                heat_astar_res = heat_dijkstra_res
+            elif selected_algorithm.startswith("A*"):
+                heat_astar_res = astar_routing(G, source_node, target_node, weight="heat_cost")
+                heat_dijkstra_res = heat_astar_res
+            else:
+                heat_dijkstra_res = dijkstra_routing(G, source_node, target_node, weight="heat_cost")
+                heat_astar_res = astar_routing(G, source_node, target_node, weight="heat_cost")
 
             st.session_state["latest_shortest"] = shortest_res
             st.session_state["latest_heat_dijkstra"] = heat_dijkstra_res
@@ -556,143 +527,22 @@ with tabs[2]:
 
 
 # ==============================================================================
-# TAB 4: ALGORITHM COMPARISON
+# TAB 3: RESULTS
 # ==============================================================================
-with tabs[3]:
-    st.subheader("⚡ Computational Performance: Dijkstra vs A* Search")
-    st.markdown("""
-    Both algorithms were executed on the **identical pedestrian graph and identical edge cost function**:
-    $$\\text{Cost} = \\text{Distance} \\times (1 + \\lambda \\times \\text{HeatScore})$$
-    A* Search leverages an **admissible straight-line Euclidean distance heuristic** computed in projected UTM Zone 43N coordinates (metres).
-    """)
-
-    if "latest_heat_dijkstra" in st.session_state and "latest_heat_astar" in st.session_state:
-        d_res = st.session_state["latest_heat_dijkstra"]
-        a_res = st.session_state["latest_heat_astar"]
-        exp_b = st.session_state["exp_b"]
-
-        ac1, ac2, ac3, ac4 = st.columns(4)
-        with ac1:
-            st.metric(
-                label="Dijkstra Explored Nodes",
-                value=f"{d_res['expanded_nodes']} nodes",
-                help="Total nodes expanded in undirected search wavefront."
-            )
-        with ac2:
-            st.metric(
-                label="A* Explored Nodes",
-                value=f"{a_res['expanded_nodes']} nodes",
-                delta=f"-{exp_b.get('node_reduction_pct', 0):.1f}% search space pruned",
-                delta_color="normal",
-                help="Guided search using straight-line UTM heuristic."
-            )
-        with ac3:
-            st.metric(
-                label="Dijkstra Runtime",
-                value=f"{d_res['runtime_ms']:.2f} ms"
-            )
-        with ac4:
-            st.metric(
-                label="A* Runtime",
-                value=f"{a_res['runtime_ms']:.2f} ms",
-                delta=f"{exp_b.get('speedup_factor', 1.0):.1f}x speedup" if exp_b.get('speedup_factor', 1.0) > 1 else None
-            )
-
-        # Optimality check
-        if exp_b.get("optimality_verified", False):
-            st.success("✅ **Mathematical Optimality Verified:** Dijkstra and A* found paths with identical total cost. The Euclidean UTM heuristic is strictly admissible.")
-        else:
-            st.info(f"Cost Difference: {exp_b.get('cost_difference', 0):.4f}")
-
-        # Plotly comparison chart
-        chart_algo = create_algorithm_comparison_chart(d_res, a_res)
-        st.plotly_chart(chart_algo, use_container_width=True)
-
-        # Explanation box
-        with st.expander("📖 Why does A* Search outperform Dijkstra here?", expanded=True):
-            st.markdown(r"""
-            - **Dijkstra's Algorithm** is an uninformed search that expands equally in all directions like ripples in a pond until it accidentally reaches the target.
-            - **A* Search** uses a heuristic function $f(n) = g(n) + h(n)$, where $g(n)$ is the exact cost from origin and $h(n)$ is the straight-line Euclidean distance in metres to destination.
-            - Because minimum possible edge cost is $\text{Distance} \times 1 = \text{Distance}$, the straight-line distance is mathematically guaranteed to never exceed the actual path cost ($h(n) \le c^*(n)$).
-            - This directs the search cone tightly toward the destination, pruning irrelevant subgraphs and reducing expanded nodes significantly.
-            """)
-
-    # Multi-pair statistical benchmark section
-    st.markdown("---")
-    st.markdown("### 📚 Multi-Pair Statistical Benchmark (100+ OD Pairs × 5 λ Values)")
-    if BENCHMARK_CSV_PATH.exists() and BENCHMARK_SUMMARY_PATH.exists():
-        df_bench = pd.read_csv(BENCHMARK_CSV_PATH)
-        with open(BENCHMARK_SUMMARY_PATH, "r", encoding="utf-8") as f:
-            bench_summary = json.load(f)
-
-        bc1, bc2, bc3, bc4 = st.columns(4)
-        with bc1:
-            st.metric("OD Pairs Tested", f"{bench_summary['num_pairs']} pairs")
-        with bc2:
-            st.metric("Timing Repeats", f"{bench_summary['repeats_per_pair']}x / pair")
-        with bc3:
-            st.metric("Mean Runtime Speedup (A*)", f"{bench_summary['overall_mean_speedup']:.2f}x")
-        with bc4:
-            st.metric("Mean Node Pruning (A*)", f"{bench_summary['overall_mean_node_pruning_pct']:.1f}%")
-
-        st.dataframe(pd.DataFrame(bench_summary["per_lambda"]), use_container_width=True, hide_index=True)
-
-        fig_rt, fig_nd, fig_trade = create_benchmark_boxplots(df_bench)
-        btab1, btab2, btab3 = st.tabs([
-            "⏱️ Runtime Boxplot",
-            "🕸️ Expanded Nodes Boxplot",
-            "📈 Detour vs Heat Trade-off",
-        ])
-        with btab1:
-            st.plotly_chart(fig_rt, use_container_width=True)
-        with btab2:
-            st.plotly_chart(fig_nd, use_container_width=True)
-        with btab3:
-            st.plotly_chart(fig_trade, use_container_width=True)
-
-        st.info(f"**Benchmark Conclusion:** {bench_summary['conclusion']}")
-    else:
-        st.warning("Multi-pair benchmark not generated yet. Run `py scripts/benchmark.py` to generate `outputs/benchmark.csv`.")
-
-
-# ==============================================================================
-# TAB 5: RESULTS AND ANALYSIS
-# ==============================================================================
-with tabs[4]:
-    st.subheader("📊 Results, Academic Analysis & Automated Interpretation")
+with tabs[2]:
+    st.subheader("📋 Multi-Criteria Benchmark Table")
 
     if "latest_shortest" in st.session_state and "latest_heat_dijkstra" in st.session_state and "latest_heat_astar" in st.session_state:
         comparisons_dict = {
             "shortest_dijkstra": st.session_state["latest_shortest"],
             "heat_dijkstra": st.session_state["latest_heat_dijkstra"],
-            "heat_astar": st.session_state["latest_heat_astar"]
+            "heat_astar": st.session_state["latest_heat_astar"],
         }
-
-        # 1. Full Benchmark Data Table
-        st.markdown("### 📋 Multi-Criteria Benchmark Table")
         df_benchmark = generate_benchmark_table(comparisons_dict)
         st.dataframe(df_benchmark, use_container_width=True, hide_index=True)
-
-        # 2. Automated Natural Language Report
-        exp_a = st.session_state["exp_a"]
-        exp_b = st.session_state["exp_b"]
-        interpretation_md = generate_interpretation(exp_a, exp_b, lambda_param)
-
-        st.markdown(interpretation_md)
-
-        # 3. Viva Presentation / Project Defense Talking Points
-        with st.expander("🎓 Project Defense & Viva Talking Points (For Faculty Presentation)", expanded=False):
-            st.markdown("""
-            **Key Questions & Answers for Viva Examination:**
-            1. **Q: Why use Land Surface Temperature (LST) instead of air temperature?**
-               - *A:* High-resolution continuous spatial coverage is available for LST via thermal satellite sensors (Landsat 8/9 TIRS at 30m resolution, Sentinel-2 at 10-20m). Air temperature requires dense microclimate weather station networks or CFD simulations, which are rarely available across entire city neighborhoods.
-            2. **Q: How is the straight-line distance heuristic proven to be admissible?**
-               - *A:* The edge cost formula is $Cost = Distance \\times (1 + \\lambda \\times HeatScore)$. Since $HeatScore \\in [0, 1]$ and $\\lambda \\ge 0$, the edge cost is always $\\ge Distance$. By the triangle inequality, the straight-line Euclidean distance between two projected coordinates in metres is always $\\le$ the actual walking distance $\\le$ the heat-weighted cost. Hence, $h(n) \\le c^*(n)$ strictly holds.
-            3. **Q: What is the practical utility of the $\\lambda$ parameter?**
-               - *A:* $\\lambda$ represents user thermal preference or vulnerability. An elderly pedestrian, child, or cardiac patient might set $\\lambda = 4.0$ to strongly prioritize shaded, cool routes even with a longer detour. A hurried commuter might set $\\lambda = 0.5$ to accept warmer asphalt in exchange for a minimal detour.
-            """)
+        st.caption(f"λ = {lambda_param:.2f} | Weights: LST={w_lst:.2f}, NDVI={w_ndvi:.2f} | Offline 120-pair benchmark: outputs/benchmark.csv & outputs/sensitivity.png")
     else:
-        st.info("Please calculate a route in Tab 3 (Route Optimization) to view full analytical results.")
+        st.info("Please calculate a route in Route Optimization to view the benchmark table.")
 
 
 # Footer

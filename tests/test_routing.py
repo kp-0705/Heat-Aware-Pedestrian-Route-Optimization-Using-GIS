@@ -294,3 +294,36 @@ def test_edges_geopackage_export(tmp_path, scored_graph):
     for col in ("heat_score", "ndvi_score", "raw_lst", "length", "geometry"):
         assert col in gdf.columns
     assert len(gdf) == len(scored_graph.edges)
+
+
+def test_heat_aware_heuristic_admissible_and_parity():
+    """Verify heat-aware A* heuristic never overestimates and matches Dijkstra on 200 random pairs."""
+    import random
+    from modules.data_loader import DEFAULT_BBOX, REAL_LST_PATH, REAL_NDVI_PATH
+    from modules.satellite_processing import read_raster
+    from modules.road_network import get_pedestrian_network
+    from modules.heat_scoring import calculate_heat_scores, update_edge_costs
+    from modules.routing import dijkstra_routing, astar_routing, heuristic_straight_line_utm
+
+    lst = read_raster(REAL_LST_PATH)
+    ndvi = read_raster(REAL_NDVI_PATH)
+    G = get_pedestrian_network(DEFAULT_BBOX)
+    G = calculate_heat_scores(G, lst, ndvi, lambda_weight=2.5)
+    nodes = list(G.nodes())
+    rng = random.Random(42)
+
+    for lam in [0.5, 1.0, 2.5, 5.0]:
+        update_edge_costs(G, lam)
+        h_scale = min(
+            float(d["heat_cost"]) / max(float(d["length"]), 1e-6)
+            for _, _, d in G.edges(data=True)
+        )
+        for _ in range(50):
+            u, v = rng.sample(nodes, 2)
+            d_res = dijkstra_routing(G, u, v, weight="heat_cost")
+            a_res = astar_routing(G, u, v, weight="heat_cost", heuristic_mode="heat_aware")
+            assert d_res["success"] == a_res["success"]
+            if d_res["success"]:
+                h_uv = h_scale * heuristic_straight_line_utm(u, v, G)
+                assert h_uv <= d_res["total_cost"] + 1e-6
+                assert abs(d_res["total_cost"] - a_res["total_cost"]) < 1e-4

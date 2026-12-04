@@ -21,8 +21,8 @@
 - **What was done:** Unified edge lengths and the A\* heuristic onto the exact same `EPSG:32643` Euclidean metric (`data["length"] = max(geom.length, straight_utm)`), applied a `0.999` safety factor in `heuristic_straight_line_utm()`, and removed premature 2-decimal cost rounding in `extract_path_metrics()`.
 - **Actual Numbers Obtained:** Across **200 random OD pairs × 5 $\lambda$ values** (`1,000` paired runs), `|cost_dijkstra - cost_astar| < 1e-6` passed 100% of the time (`test_astar_dijkstra_exact_parity_200_random_od_pairs PASSED`).
 
-### Task 4: Multi-Pair Research Benchmark (`scripts/benchmark.py`, `app.py` Tab 4)
-- **What was done:** Benchmarked 120 random OD pairs (1.0–2.5 km apart) across $\lambda \in \{0, 0.5, 1, 2, 5\}$ with 5 `time.perf_counter()` repeats each; generated `outputs/benchmark.csv`, boxplots, trade-off scatter, and exposed the multi-pair benchmark in Tab 4.
+### Task 4: Multi-Pair Research Benchmark (`scripts/benchmark.py`, `app.py` the offline benchmark (`outputs/benchmark.csv`))
+- **What was done:** Benchmarked 120 random OD pairs (1.0–2.5 km apart) across $\lambda \in \{0, 0.5, 1, 2, 5\}$ with 5 `time.perf_counter()` repeats each; generated `outputs/benchmark.csv`, boxplots, trade-off scatter, and exposed the multi-pair benchmark in the offline benchmark (`outputs/benchmark.csv`).
 - **Actual Numbers Obtained:**
   - $\lambda = 0.0$: Dijkstra `5.500 ms` (`1497.8` nodes) vs. A\* `2.802 ms` (`467.0` nodes) $\rightarrow$ `2.36x` speedup, `69.92%` pruning.
   - $\lambda = 0.5$: `1.61x` speedup, `54.48%` pruning, `0.35%` detour, `2.98%` exposure reduction.
@@ -75,5 +75,5 @@
 | 2. Integrate with OSM pedestrian network, parks & water | `modules/road_network.py` (`get_pedestrian_network`, `get_parks_and_water`, `find_nearest_node`), `modules/heat_scoring.py` (`calculate_heat_scores`) | ✅ Complete |
 | 3. Build heat-aware routing | `modules/heat_scoring.py`, `modules/routing.py` (`dijkstra_routing`, `astar_routing`, `extract_path_metrics`) | ✅ Complete |
 | 4. Compare Dijkstra vs A\* | `modules/routing.py`, `scripts/benchmark.py`, `modules/evaluation.py` (`evaluate_experiment_b`), `tests/test_routing.py` | ✅ Complete |
-| 5. Interactive system comparing shortest vs heat-aware routes | `app.py` (5-tab Streamlit UI), `modules/visualization.py` (`build_folium_map`, `create_tradeoff_chart`, `create_benchmark_boxplots`) | ✅ Complete |
+| 5. Interactive system comparing shortest vs heat-aware routes | `app.py` (3-tab Streamlit UI: Interactive GIS Map, Route Optimization, Results), `modules/visualization.py` (`build_folium_map`, `create_tradeoff_chart`) | ✅ Complete |
 | 6. Use QGIS and Python | `modules/heat_scoring.py` (`export_edges_geopackage`), `scripts/export_qgis_gpkg.py`, `docs/QGIS_GRASS_STEPS.md` | ✅ Complete |

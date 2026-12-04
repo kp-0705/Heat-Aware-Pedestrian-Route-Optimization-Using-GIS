@@ -218,7 +218,8 @@ def dijkstra_routing(G: nx.Graph,
 def astar_routing(G: nx.Graph,
                   source: int,
                   target: int,
-                  weight: str = "heat_cost") -> Dict[str, Any]:
+                  weight: str = "heat_cost",
+                  heuristic_mode: str = "heat_aware") -> Dict[str, Any]:
     """Instrumented A* Search implementation using admissible straight-line UTM heuristic.
 
     Parameters
@@ -231,6 +232,9 @@ def astar_routing(G: nx.Graph,
         Destination node ID.
     weight : str
         Edge attribute to minimize (usually 'heat_cost').
+    heuristic_mode : str
+        'heat_aware' scales straight-line distance by min(heat_cost / length) over all edges;
+        'distance' uses pure straight-line distance. Both are strictly admissible.
 
     Returns
     -------
@@ -239,8 +243,16 @@ def astar_routing(G: nx.Graph,
     """
     start_time = time.perf_counter()
 
+    h_scale = 1.0
+    if weight == "heat_cost" and heuristic_mode == "heat_aware" and G.number_of_edges() > 0:
+        h_scale = min(
+            float(d.get("heat_cost", d.get("length", 1.0))) / max(float(d.get("length", 1.0)), 1e-6)
+            for _, _, d in G.edges(data=True)
+        )
+        h_scale = max(1.0, h_scale)
+
     g_score: Dict[int, float] = {source: 0.0}
-    h_start = heuristic_straight_line_utm(source, target, G)
+    h_start = h_scale * heuristic_straight_line_utm(source, target, G)
     f_score: Dict[int, float] = {source: h_start}
 
     predecessors: Dict[int, int] = {}
@@ -279,7 +291,7 @@ def astar_routing(G: nx.Graph,
             if tentative_g < g_score.get(v, float("inf")):
                 predecessors[v] = u
                 g_score[v] = tentative_g
-                h_v = heuristic_straight_line_utm(v, target, G)
+                h_v = h_scale * heuristic_straight_line_utm(v, target, G)
                 f_v = tentative_g + h_v
                 f_score[v] = f_v
                 heapq.heappush(pq, (f_v, tentative_g, v))

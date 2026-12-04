@@ -34,13 +34,12 @@ from modules.evaluation import (
     evaluate_experiment_a,
     evaluate_experiment_b,
     generate_benchmark_table,
-    generate_interpretation,
 )
 from modules.heat_scoring import calculate_heat_scores, export_edges_geopackage, update_edge_costs
 from modules.road_network import find_nearest_node, get_parks_and_water, get_pedestrian_network
 from modules.routing import astar_routing, dijkstra_routing
 from modules.satellite_processing import read_raster
-from modules.visualization import build_folium_map, create_algorithm_comparison_chart, create_tradeoff_chart
+from modules.visualization import build_folium_map, create_tradeoff_chart
 
 
 def run_verification() -> int:
@@ -115,7 +114,6 @@ def run_verification() -> int:
     df_bench = generate_benchmark_table(
         {"shortest_dijkstra": shortest_res, "heat_dijkstra": heat_dijk, "heat_astar": heat_astar}
     )
-    interp = generate_interpretation(exp_a, exp_b, 2.5)
     m = build_folium_map(
         center=MAP_CENTER,
         lst_raster=lst_raster,
@@ -128,10 +126,9 @@ def run_verification() -> int:
         end_coords=dest_coords,
     )
     fig1 = create_tradeoff_chart(shortest_res, heat_astar)
-    fig2 = create_algorithm_comparison_chart(heat_dijk, heat_astar)
     record(
         "Evaluation & Visualization",
-        len(df_bench) >= 7 and len(interp) > 50 and fig1 is not None and fig2 is not None and m is not None,
+        len(df_bench) >= 7 and fig1 is not None and m is not None,
         f"Detour={exp_a['detour_pct']}%, Exposure red={exp_a['exposure_reduction_pct']}%, Node pruning={exp_b['node_reduction_pct']}%",
     )
 

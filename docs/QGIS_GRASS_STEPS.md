@@ -89,7 +89,7 @@ v.what.rast map=hsr_edge_pts raster=ndvi column=qgis_ndvi
 
 ## 3. QGIS Project (`.qgz`) Layer & Styling Setup Guide
 
-Save your QGIS project as `docs/hsr_heat_routing.qgz` with the following layer order (top to bottom) and symbology:
+This workflow is reproducible in QGIS Desktop (optionally save as `docs/hsr_heat_routing.qgz`) with the following layer order (top to bottom) and symbology:
 
 | Order | Layer File | Geometry / Type | Symbology & Color Ramp |
 | :---: | :--- | :--- | :--- |
@@ -109,5 +109,5 @@ Prepare these screenshots for your project report and viva slides:
 - [ ] **Screenshot 2:** QGIS canvas showing `ndvi.tif` (YlGn green ramp) highlighting Sector parks and tree-lined avenues.
 - [ ] **Screenshot 3:** QGIS canvas showing `edges_heat.gpkg` styled by `heat_score` (`YlOrRd`) zoomed into Sector 1 / 27th Main vs Sector 2 Park.
 - [ ] **Screenshot 4:** Attribute table of `edges_heat.gpkg` displaying `u`, `v`, `length`, `heat_score`, `ndvi_score`, `raw_lst`.
-- [ ] **Screenshot 5:** Streamlit Dashboard Tab 2 (Interactive Folium Map) showing Shortest (red dashed) vs Heat-Aware (green solid) route.
-- [ ] **Screenshot 6:** Streamlit Dashboard Tab 4 (Multi-Pair Benchmark boxplots: Dijkstra vs A* across $\lambda \in \{0, 0.5, 1, 2, 5\}$).
+- [ ] **Screenshot 5:** Streamlit Dashboard Tab 1 (Interactive GIS Map) (Interactive Folium Map) showing Shortest (red dashed) vs Heat-Aware (green solid) route.
+- [ ] **Screenshot 6:** Streamlit Dashboard the offline benchmark (`outputs/benchmark.csv`) (Multi-Pair Benchmark boxplots: Dijkstra vs A* across $\lambda \in \{0, 0.5, 1, 2, 5\}$).
